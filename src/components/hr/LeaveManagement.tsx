@@ -266,7 +266,7 @@ const LeaveManagement: React.FC<LeaveManagementProps> = ({ onBackToDashboard, cu
       {/* Navigation Tabs */}
       <div className="bg-white border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <nav className="flex space-x-4 py-4">
+          <nav className="flex space-x-2 sm:space-x-4 py-4 overflow-x-auto scrollbar-none">
             <button
               onClick={() => setActiveTab('applications')}
               className={`flex items-center px-3 py-2 text-sm font-medium rounded-md ${
@@ -335,7 +335,8 @@ const LeaveManagement: React.FC<LeaveManagementProps> = ({ onBackToDashboard, cu
             </div>
 
             <div className="bg-white shadow-md rounded-lg overflow-hidden">
-              <table className="min-w-full divide-y divide-gray-200">
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-gray-200">
                 <thead className="bg-gray-50">
                   <tr>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
@@ -419,6 +420,7 @@ const LeaveManagement: React.FC<LeaveManagementProps> = ({ onBackToDashboard, cu
                   })}
                 </tbody>
               </table>
+              </div>
             </div>
           </div>
         )}
@@ -503,7 +505,8 @@ const LeaveManagement: React.FC<LeaveManagementProps> = ({ onBackToDashboard, cu
                 </div>
 
                 <div className="bg-white shadow-md rounded-lg overflow-hidden">
-                  <table className="min-w-full divide-y divide-gray-200">
+                  <div className="overflow-x-auto">
+                    <table className="min-w-full divide-y divide-gray-200">
                     <thead className="bg-gray-50">
                       <tr>
                         <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
@@ -555,6 +558,7 @@ const LeaveManagement: React.FC<LeaveManagementProps> = ({ onBackToDashboard, cu
                       })}
                     </tbody>
                   </table>
+                  </div>
                 </div>
               </div>
             )}

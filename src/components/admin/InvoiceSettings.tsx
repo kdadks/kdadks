@@ -1168,7 +1168,7 @@ const InvoiceSettings: React.FC = () => {
       <main className="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8 space-y-6">
         {/* Company Settings */}
         <div className="bg-white rounded-lg shadow">
-          <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
+          <div className="px-4 sm:px-6 py-4 border-b border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <h3 className="text-lg font-medium text-gray-900">Company Information</h3>
             <div className="flex space-x-2">
               <button
@@ -1338,7 +1338,7 @@ const InvoiceSettings: React.FC = () => {
 
         {/* Invoice Settings */}
         <div className="bg-white rounded-lg shadow">
-          <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
+          <div className="px-4 sm:px-6 py-4 border-b border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <h3 className="text-lg font-medium text-gray-900">Invoice Settings</h3>
             <div className="flex space-x-2">
               {!invoiceSettings && (

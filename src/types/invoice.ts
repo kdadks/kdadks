@@ -137,9 +137,11 @@ export interface Customer {
   // Entity association
   company_settings_id?: string;
   
-  // IGST Information (if applicable)
+  // Tax / Registration Information (Domestic & International)
   gstin?: string;
   pan?: string;
+  vat_number?: string;
+  cro_number?: string;
   
   // Authentication & Credentials (Web Crypto PBKDF2)
   password_hash?: string | null;

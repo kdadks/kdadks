@@ -332,7 +332,7 @@ const AttendanceManagement: React.FC<AttendanceManagementProps> = ({ onBackToDas
       {/* Navigation Tabs */}
       <div className="bg-white border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <nav className="flex space-x-4 py-4">
+          <nav className="flex space-x-2 sm:space-x-4 py-4 overflow-x-auto scrollbar-none">
             <button
               onClick={() => setActiveTab('holiday-calendar')}
               className={`flex items-center px-3 py-2 text-sm font-medium rounded-md ${
@@ -507,7 +507,8 @@ const AttendanceManagement: React.FC<AttendanceManagementProps> = ({ onBackToDas
 
             {/* Holidays List */}
             <div className="bg-white shadow-md rounded-lg overflow-hidden">
-              <table className="min-w-full divide-y divide-gray-200">
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-gray-200">
                 <thead className="bg-gray-50">
                   <tr>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
@@ -580,6 +581,7 @@ const AttendanceManagement: React.FC<AttendanceManagementProps> = ({ onBackToDas
                   ))}
                 </tbody>
               </table>
+              </div>
 
               {holidays.length === 0 && (
                 <div className="text-center py-12">
@@ -609,7 +611,8 @@ const AttendanceManagement: React.FC<AttendanceManagementProps> = ({ onBackToDas
             </div>
 
             <div className="bg-white shadow-md rounded-lg overflow-hidden">
-              <table className="min-w-full divide-y divide-gray-200">
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-gray-200">
                 <thead className="bg-gray-50">
                   <tr>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
@@ -669,6 +672,7 @@ const AttendanceManagement: React.FC<AttendanceManagementProps> = ({ onBackToDas
                   })}
                 </tbody>
               </table>
+              </div>
             </div>
           </div>
         )}

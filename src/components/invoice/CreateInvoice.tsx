@@ -98,12 +98,12 @@ export const CreateInvoice: React.FC<CreateInvoiceProps> = ({
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Modern Header */}
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-8">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h1 className="text-3xl font-bold text-slate-900">Create New Invoice</h1>
-              <p className="text-slate-600 mt-1">Generate professional invoices for your customers</p>
+              <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">Create New Invoice</h1>
+              <p className="text-slate-600 mt-1 text-sm">Generate professional invoices for your customers</p>
             </div>
-            <div className="flex items-center space-x-3">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               <button
                 onClick={onCloseInvoice}
                 className="inline-flex items-center px-4 py-2 bg-gradient-to-r from-red-500 to-red-600 text-white rounded-lg shadow-sm text-sm font-medium hover:from-red-600 hover:to-red-700 transition-all"

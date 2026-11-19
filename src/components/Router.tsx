@@ -39,8 +39,6 @@ const ProtectedITSMRoute = lazy(() => import('./itsm/ProtectedITSMRoute'))
 // Admin Components (directly imported - manual chunking handles code splitting)
 import AdminLogin from './admin/AdminLogin'
 import SimpleAdminDashboard from './admin/SimpleAdminDashboard'
-import LeadManagement from './lead/LeadManagement'
-import OpportunityManagement from './lead/OpportunityManagement'
 
 // Employee Portal Components (directly imported - manual chunking handles code splitting)
 import EmployeeLayout from './employee/EmployeeLayout'
@@ -224,6 +222,10 @@ const Router = () => {
               <Route path="/admin/expenses" element={<SimpleAdminDashboard />} />
               <Route path="/admin/income" element={<SimpleAdminDashboard />} />
               <Route path="/admin/finance" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/finance/gst" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/finance/vat" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/gst" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/vat" element={<SimpleAdminDashboard />} />
               <Route path="/admin/hr/employees" element={<SimpleAdminDashboard />} />
               <Route path="/admin/hr/leave" element={<SimpleAdminDashboard />} />
               <Route path="/admin/hr/attendance" element={<SimpleAdminDashboard />} />

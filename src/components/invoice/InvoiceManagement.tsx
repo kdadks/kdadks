@@ -4594,7 +4594,7 @@ const getBankingCodeField = (company: CompanySettings | undefined | null): keyof
       {/* Header with Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between">
          <h2 className="text-2xl font-bold text-gray-900">Invoices</h2>
-         <div className="mt-4 sm:mt-0 flex gap-2">
+         <div className="mt-4 sm:mt-0 flex flex-wrap gap-2">
            <button
              onClick={handleGenerateDraftInvoices}
              className="inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-green-600 hover:bg-green-700"
@@ -4629,7 +4629,7 @@ const getBankingCodeField = (company: CompanySettings | undefined | null): keyof
               />
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <select
               value={filters.status || ''}
               onChange={(e) => setFilters({ ...filters, status: e.target.value || undefined })}
@@ -5702,7 +5702,7 @@ const getBankingCodeField = (company: CompanySettings | undefined | null): keyof
       {/* Navigation Tabs */}
       <div className="bg-white shadow-sm border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <nav className="flex space-x-8">
+          <nav className="flex space-x-4 sm:space-x-8 overflow-x-auto scrollbar-none py-1">
             {[
               { key: 'dashboard', label: 'Dashboard', icon: FileText },
               { key: 'invoices', label: 'Invoices', icon: FileText },

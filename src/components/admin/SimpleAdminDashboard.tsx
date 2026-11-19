@@ -6,20 +6,15 @@ import {
   Receipt,
   CreditCard,
   FileText,
-  Briefcase,
   Calendar,
   Clock,
   ChevronDown,
   ChevronRight,
   ChevronLeft,
-  Menu,
-  X,
   Plus,
   Users,
   TrendingUp,
   RefreshCw,
-  Eye,
-  Edit,
   FileCheck,
   DollarSign,
   Calculator,
@@ -28,6 +23,7 @@ import {
   Wallet,
   BarChart3,
   Banknote,
+  Landmark,
   LayoutDashboard,
   Layers,
   Gavel,
@@ -39,12 +35,13 @@ import {
   ShieldCheck,
   ShieldAlert,
   LifeBuoy,
+  Menu,
+  X,
 } from 'lucide-react'
 import { simpleAuth, SimpleUser } from '../../utils/simpleAuth'
 import { isSupabaseConfigured, supabase } from '../../config/supabase'
 import { invoiceService } from '../../services/invoiceService'
 import { quoteService } from '../../services/quoteService'
-import { employeeService } from '../../services/employeeService'
 import { useCompanyContext } from '../../contexts/CompanyContext'
 import { useRolePermissions } from '../../hooks/useRolePermissions'
 import { SystemModule } from '../../types/role'
@@ -120,7 +117,7 @@ interface DashboardStats {
   settlements: number;
 }
 
-type ActiveView = 'dashboard' | 'invoices' | 'payments' | 'quotes' | 'contracts' | 'rate-cards' | 'announcements' | 'expenses' | 'income' | 'finance' | 'hr-employees' | 'hr-leave' | 'hr-attendance' | 'hr-settlement' | 'hr-tds-report' | 'hr-performance' | 'hr-compensation' | 'hr-policies' | 'itsm-tickets' | 'subscriptions' | 'board-resolutions' | 'settings' | 'roles' | 'users' | 'customers' | 'customer-360' | 'leads' | 'opportunities' | 'products' | 'reporting-hub' | 'reporting-customers' | 'reporting-leads' | 'reporting-opportunities' | 'reporting-subscriptions' | 'reporting-quotes' | 'reporting-invoices' | 'reporting-hr' | 'reporting-hr-attendance' | 'reporting-hr-leave' | 'reporting-hr-compensation' | 'reporting-hr-performance';
+type ActiveView = 'dashboard' | 'invoices' | 'payments' | 'quotes' | 'contracts' | 'rate-cards' | 'announcements' | 'expenses' | 'income' | 'finance' | 'finance-gst' | 'finance-vat' | 'hr-employees' | 'hr-leave' | 'hr-attendance' | 'hr-settlement' | 'hr-tds-report' | 'hr-performance' | 'hr-compensation' | 'hr-policies' | 'itsm-tickets' | 'subscriptions' | 'board-resolutions' | 'settings' | 'roles' | 'users' | 'customers' | 'customer-360' | 'leads' | 'opportunities' | 'products' | 'reporting-hub' | 'reporting-customers' | 'reporting-leads' | 'reporting-opportunities' | 'reporting-subscriptions' | 'reporting-quotes' | 'reporting-invoices' | 'reporting-hr' | 'reporting-hr-attendance' | 'reporting-hr-leave' | 'reporting-hr-compensation' | 'reporting-hr-performance';
 
 // Menu section types
 type MenuSection = 'sales' | 'customers' | 'catalog' | 'billing' | 'finance' | 'hr' | 'communication' | 'governance' | 'reporting' | 'configuration' | 'servicedesk';
@@ -130,6 +127,7 @@ const SimpleAdminDashboard: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true)
   const [showSuccessMessage, setShowSuccessMessage] = useState(true)
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   // Collapsible menu sections - all open by default
   const [openSections, setOpenSections] = useState<Record<MenuSection, boolean>>({
     sales: true,
@@ -160,6 +158,15 @@ const SimpleAdminDashboard: React.FC = () => {
   const [statsLoading, setStatsLoading] = useState(false)
   const { companies, selectedCompany, selectCompany, refreshCompanies } = useCompanyContext()
 
+  const isIrishEntity = Boolean(
+    selectedCompany?.country?.code === 'IE' ||
+    selectedCompany?.country?.code === 'IRL' ||
+    selectedCompany?.country_id === 'IE' ||
+    selectedCompany?.country_id === 'IRL' ||
+    selectedCompany?.cro_number ||
+    selectedCompany?.vat_number
+  );
+
   const currencySymbol = selectedCompany?.country?.currency_symbol || (
     selectedCompany?.country_id === 'IE' || selectedCompany?.country?.code === 'IE' || selectedCompany?.country?.code === 'IRL' ? '€' :
     selectedCompany?.country_id === 'US' || selectedCompany?.country?.code === 'US' || selectedCompany?.country?.code === 'USA' ? '$' :
@@ -167,6 +174,34 @@ const SimpleAdminDashboard: React.FC = () => {
   )
   const navigate = useNavigate()
   const location = useLocation()
+
+  // Automatically close mobile menu when navigating routes
+  useEffect(() => {
+    setMobileMenuOpen(false)
+  }, [location.pathname])
+
+  // Prevent background body scroll when mobile menu is open
+  useEffect(() => {
+    if (mobileMenuOpen) {
+      document.body.style.overflow = 'hidden'
+    } else {
+      document.body.style.overflow = ''
+    }
+    return () => {
+      document.body.style.overflow = ''
+    }
+  }, [mobileMenuOpen])
+
+  // Close mobile menu on Escape key
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && mobileMenuOpen) {
+        setMobileMenuOpen(false)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [mobileMenuOpen])
   const pathToView: Record<string, ActiveView> = {
     '/admin': 'dashboard',
     '/admin/invoices': 'invoices',
@@ -180,6 +215,10 @@ const SimpleAdminDashboard: React.FC = () => {
     '/admin/expenses': 'expenses',
     '/admin/income': 'income',
     '/admin/finance': 'finance',
+    '/admin/finance/gst': 'finance-gst',
+    '/admin/gst': 'finance-gst',
+    '/admin/finance/vat': 'finance-vat',
+    '/admin/vat': 'finance-vat',
     '/admin/hr/employees': 'hr-employees',
     '/admin/hr/leave': 'hr-leave',
     '/admin/hr/attendance': 'hr-attendance',
@@ -214,7 +253,7 @@ const SimpleAdminDashboard: React.FC = () => {
     '/admin/reporting/hr/performance': 'reporting-hr-performance',
   }
   const activeView: ActiveView = pathToView[location.pathname] ?? 'dashboard'
-  const { can, hasAny, currentRole, isSuperAdmin } = useRolePermissions()
+  const { can, currentRole, isSuperAdmin } = useRolePermissions()
 
   const viewModuleMap: Partial<Record<ActiveView, SystemModule>> = {
     'invoices': 'invoices',
@@ -229,6 +268,8 @@ const SimpleAdminDashboard: React.FC = () => {
     'expenses': 'expenses',
     'income': 'income',
     'finance': 'finance',
+    'finance-gst': 'finance',
+    'finance-vat': 'finance',
     'hr-employees': 'employees',
     'hr-leave': 'leave',
     'reporting-hr-leave': 'reporting',
@@ -575,7 +616,11 @@ const SimpleAdminDashboard: React.FC = () => {
       case 'income':
         return <IncomeManagement />;
       case 'finance':
-        return <FinanceManagement />;
+        return <FinanceManagement initialTab="dashboard" />;
+      case 'finance-gst':
+        return <FinanceManagement initialTab="gst" />;
+      case 'finance-vat':
+        return <FinanceManagement initialTab="vat" />;
       case 'hr-employees':
         return <EmploymentDocuments />;
       case 'hr-leave':
@@ -636,1026 +681,1135 @@ const SimpleAdminDashboard: React.FC = () => {
     }
   };
 
-  return (
-    <div className="min-h-screen bg-gray-100 flex">
-      {/* Sidebar */}
-      <div className={`${sidebarOpen ? 'w-64' : 'w-20'} bg-white shadow-lg transition-all duration-300 flex flex-col h-screen sticky top-0`}>
-        {/* Sidebar Header */}
-        <div className="h-16 flex items-center justify-between px-4 border-b border-gray-200 flex-shrink-0">
-          {sidebarOpen && <h1 className="text-lg font-semibold text-gray-900">Admin Portal</h1>}
+  const renderSidebarNav = (isMobile: boolean = false) => {
+    const isExpanded = isMobile || sidebarOpen;
+    const handleNav = (path: string) => {
+      navigate(path);
+      if (isMobile) {
+        setMobileMenuOpen(false);
+      }
+    };
+
+    return (
+      <>
+        {/* Dashboard */}
+        <li>
           <button
-            onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="p-2 rounded-md hover:bg-gray-100 transition-colors"
-            title={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+            onClick={() => handleNav('/admin')}
+            title={!isExpanded ? 'Dashboard' : undefined}
+            className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+              activeView === 'dashboard'
+                ? 'bg-blue-100 text-blue-700'
+                : 'text-gray-700 hover:bg-gray-100'
+            }`}
           >
-            {sidebarOpen ? <ChevronLeft className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
+            <LayoutDashboard className="w-5 h-5 flex-shrink-0" />
+            {isExpanded && <span className="ml-3 truncate">Dashboard</span>}
           </button>
-        </div>
+        </li>
 
-        {/* Sidebar Navigation */}
-        <nav className="flex-1 py-4 overflow-y-auto min-h-0">
-          <ul className="space-y-1 px-2">
-            {/* Dashboard */}
-            <li>
-              <button
-                onClick={() => navigate('/admin')}
-                title={!sidebarOpen ? 'Dashboard' : undefined}
-                className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                  activeView === 'dashboard'
-                    ? 'bg-blue-100 text-blue-700'
-                    : 'text-gray-700 hover:bg-gray-100'
-                }`}
-              >
-                <LayoutDashboard className="w-5 h-5 flex-shrink-0" />
-                {sidebarOpen && <span className="ml-3">Dashboard</span>}
-              </button>
-              </li>
+        {/* Section: Sales */}
+        {(can('leads', 'view') || can('opportunities', 'view') || can('quotes', 'view') || can('contracts', 'view') || isSuperAdmin) && (
+          <>
+            <li className="pt-3">
+              {isExpanded ? (
+                <button
+                  onClick={() => toggleSection('sales')}
+                  className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider hover:bg-gray-50 rounded-md transition-colors"
+                >
+                  <span>Sales</span>
+                  {openSections.sales ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                </button>
+              ) : (
+                <hr className="border-gray-200 my-2" />
+              )}
+            </li>
 
-              {/* Section: Sales */}
-            {(can('leads', 'view') || can('opportunities', 'view') || can('quotes', 'view') || can('contracts', 'view') || isSuperAdmin) && (
+            {/* Sales Items */}
+            {(openSections.sales || !isExpanded) && (
               <>
-                <li className="pt-3">
-                  {sidebarOpen ? (
-                    <button
-                      onClick={() => toggleSection('sales')}
-                      className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider hover:bg-gray-50 rounded-md transition-colors"
-                    >
-                      <span>Sales</span>
-                      {openSections.sales ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                    </button>
-                  ) : (
-                    <hr className="border-gray-200 my-2" />
-                  )}
-                </li>
-
-                {/* Sales Items */}
-                {(openSections.sales || !sidebarOpen) && (
-                  <>
-                    {/* Leads */}
-                    {(can('leads', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/leads')}
-                          title={!sidebarOpen ? 'Leads' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'leads'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <Mail className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Leads</span>}
-                        </button>
-                      </li>
-                    )}
-
-                    {/* Opportunities */}
-                    {(can('opportunities', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/opportunities')}
-                          title={!sidebarOpen ? 'Opportunities' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'opportunities'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <TrendingUp className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Opportunities</span>}
-                        </button>
-                      </li>
-                    )}
-
-                    {/* Quotes */}
-                    {(can('quotes', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/quotes')}
-                          title={!sidebarOpen ? 'Quotes' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'quotes'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <FileText className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Quotes</span>}
-                        </button>
-                      </li>
-                    )}
-
-                    {/* Contracts */}
-                    {(can('contracts', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/contracts')}
-                          title={!sidebarOpen ? 'Contracts' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'contracts'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <FileCheck className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Contracts</span>}
-                        </button>
-                      </li>
-                    )}
-                  </>
-                )}
-              </>
-            )}
-
-            {/* Section: Customers */}
-            {(can('customers', 'view') || can('customer_360', 'view') || isSuperAdmin) && (
-              <>
-                <li className="pt-3">
-                  {sidebarOpen ? (
-                    <button
-                      onClick={() => toggleSection('customers')}
-                      className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider hover:bg-gray-50 rounded-md transition-colors"
-                    >
-                      <span>Customers</span>
-                      {openSections.customers ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                    </button>
-                  ) : (
-                    <hr className="border-gray-200 my-2" />
-                  )}
-                </li>
-
-                {/* Customers Items */}
-                {(openSections.customers || !sidebarOpen) && (
-                  <>
-                    {/* Customers */}
-                    {(can('customers', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/customers')}
-                          title={!sidebarOpen ? 'Customers' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'customers'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <Users className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Customers</span>}
-                        </button>
-                      </li>
-                    )}
-
-                    {/* Customer 360 Hub */}
-                    {(can('customer_360', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/customer-360')}
-                          title={!sidebarOpen ? 'Customer 360° Hub' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'customer-360'
-                              ? 'bg-orange-100 text-orange-800 font-semibold'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <Compass className="w-5 h-5 flex-shrink-0 text-orange-600" />
-                          {sidebarOpen && <span className="ml-3">Customer 360 Hub</span>}
-                        </button>
-                      </li>
-                    )}
-                  </>
-                )}
-              </>
-            )}
-
-            {/* Section: Catalog & Pricing */}
-            {(can('invoices', 'view') || can('rate_cards', 'view') || isSuperAdmin) && (
-              <>
-                <li className="pt-3">
-                  {sidebarOpen ? (
-                    <button
-                      onClick={() => toggleSection('catalog')}
-                      className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider hover:bg-gray-50 rounded-md transition-colors"
-                    >
-                      <span>Catalog & Pricing</span>
-                      {openSections.catalog ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                    </button>
-                  ) : (
-                    <hr className="border-gray-200 my-2" />
-                  )}
-                </li>
-
-                {/* Catalog & Pricing Items */}
-                {(openSections.catalog || !sidebarOpen) && (
-                  <>
-                    {/* Products */}
-                    {(can('invoices', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/products')}
-                          title={!sidebarOpen ? 'Products' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'products'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <Layers className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Products</span>}
-                        </button>
-                      </li>
-                    )}
-
-                    {/* Rate Cards */}
-                    {(can('rate_cards', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/rate-cards')}
-                          title={!sidebarOpen ? 'Rate Cards' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'rate-cards'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <Calculator className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Rate Cards</span>}
-                        </button>
-                      </li>
-                    )}
-                  </>
-                )}
-              </>
-            )}
-
-            {/* Section: Billing & Revenue */}
-            {(can('subscriptions', 'view') || can('invoices', 'view') || can('payments', 'view') || isSuperAdmin) && (
-              <>
-                <li className="pt-3">
-                  {sidebarOpen ? (
-                    <button
-                      onClick={() => toggleSection('billing')}
-                      className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider hover:bg-gray-50 rounded-md transition-colors"
-                    >
-                      <span>Billing & Revenue</span>
-                      {openSections.billing ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                    </button>
-                  ) : (
-                    <hr className="border-gray-200 my-2" />
-                  )}
-                </li>
-
-                {/* Billing & Revenue Items */}
-                {(openSections.billing || !sidebarOpen) && (
-                  <>
-                    {/* Subscriptions */}
-                    {(can('subscriptions', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/subscriptions')}
-                          title={!sidebarOpen ? 'Subscriptions' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'subscriptions'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <RefreshCw className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Subscriptions</span>}
-                        </button>
-                      </li>
-                    )}
-
-                    {/* Invoices */}
-                    {(can('invoices', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/invoices')}
-                          title={!sidebarOpen ? 'Invoices' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'invoices'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <Receipt className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Invoices</span>}
-                        </button>
-                      </li>
-                    )}
-
-                    {/* Payments */}
-                    {(can('payments', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/payments')}
-                          title={!sidebarOpen ? 'Payments' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'payments'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <CreditCard className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Payments</span>}
-                        </button>
-                      </li>
-                    )}
-                  </>
-                )}
-              </>
-            )}
-
-            {/* Section: Finance */}
-            {(can('finance', 'view') || can('income', 'view') || can('expenses', 'view') || isSuperAdmin) && (
-              <>
-                <li className="pt-3">
-                  {sidebarOpen ? (
-                    <button
-                      onClick={() => toggleSection('finance')}
-                      className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider hover:bg-gray-50 rounded-md transition-colors"
-                    >
-                      <span>Finance</span>
-                      {openSections.finance ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                    </button>
-                  ) : (
-                    <hr className="border-gray-200 my-2" />
-                  )}
-                </li>
-
-                {/* Finance Items */}
-                {(openSections.finance || !sidebarOpen) && (
-                  <>
-                    {/* Finance Reports */}
-                    {(can('finance', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/finance')}
-                          title={!sidebarOpen ? 'Finance Reports' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'finance'
-                              ? 'bg-green-100 text-green-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <BarChart3 className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Finance Reports</span>}
-                        </button>
-                      </li>
-                    )}
-
-                    {/* Income */}
-                    {(can('income', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/income')}
-                          title={!sidebarOpen ? 'Income' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'income'
-                              ? 'bg-green-100 text-green-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <TrendingUp className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Income</span>}
-                        </button>
-                      </li>
-                    )}
-
-                    {/* Expenses */}
-                    {(can('expenses', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/expenses')}
-                          title={!sidebarOpen ? 'Expenses' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'expenses'
-                              ? 'bg-orange-100 text-orange-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <Wallet className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Expenses</span>}
-                        </button>
-                      </li>
-                    )}
-                  </>
-                )}
-              </>
-            )}
-
-            {/* Section: HR & Operations */}
-            {(can('employees', 'view') || can('attendance', 'view') || can('leave', 'view') || can('compensation', 'view') || can('performance', 'view') || can('settlement', 'view') || can('policies', 'view') || isSuperAdmin) && (
-              <>
-                <li className="pt-3">
-                  {sidebarOpen ? (
-                    <button
-                      onClick={() => toggleSection('hr')}
-                      className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider hover:bg-gray-50 rounded-md transition-colors"
-                    >
-                      <span>HR & Operations</span>
-                      {openSections.hr ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                    </button>
-                  ) : (
-                    <hr className="border-gray-200 my-2" />
-                  )}
-                </li>
-
-                {/* HR & Operations Items */}
-                {(openSections.hr || !sidebarOpen) && (
-                  <>
-                    {/* Employees & Docs */}
-                    {(can('employees', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/hr/employees')}
-                          title={!sidebarOpen ? 'Employees & Docs' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'hr-employees'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <Users className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Employees & Docs</span>}
-                        </button>
-                      </li>
-                    )}
-
-                    {/* Attendance */}
-                    {(can('attendance', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/hr/attendance')}
-                          title={!sidebarOpen ? 'Attendance' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'hr-attendance'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <Clock className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Attendance</span>}
-                        </button>
-                      </li>
-                    )}
-
-                    {/* Leave Management */}
-                    {(can('leave', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/hr/leave')}
-                          title={!sidebarOpen ? 'Leave Management' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'hr-leave'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <Calendar className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Leave Management</span>}
-                        </button>
-                      </li>
-                    )}
-
-                    {/* Compensation */}
-                    {(can('compensation', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/hr/compensation')}
-                          title={!sidebarOpen ? 'Compensation' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'hr-compensation'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <Banknote className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Compensation</span>}
-                        </button>
-                      </li>
-                    )}
-
-                    {/* Reviews & Feedback */}
-                    {(can('performance', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/hr/performance')}
-                          title={!sidebarOpen ? 'Reviews & Feedback' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'hr-performance'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <Award className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Reviews & Feedback</span>}
-                        </button>
-                      </li>
-                    )}
-
-                    {/* Settlement */}
-                    {(can('settlement', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/hr/settlement')}
-                          title={!sidebarOpen ? 'Settlement' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'hr-settlement'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <DollarSign className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Settlement</span>}
-                        </button>
-                      </li>
-                    )}
-
-                    {/* TDS Report */}
-                    {(can('compensation', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/hr/tds-report')}
-                          title={!sidebarOpen ? 'TDS Report' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'hr-tds-report'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <FileText className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">TDS Report</span>}
-                        </button>
-                      </li>
-                    )}
-
-                    {/* Policies & SOPs */}
-                    {(can('policies', 'view') || isSuperAdmin) && (
-                      <li>
-                        <button
-                          onClick={() => navigate('/admin/hr/policies')}
-                          title={!sidebarOpen ? 'Policies & SOPs' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'hr-policies'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <ShieldCheck className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Policies & SOPs</span>}
-                        </button>
-                      </li>
-                    )}
-                  </>
-                )}
-              </>
-            )}
-
-            {/* Section: Service Desk */}
-            {(can('itsm_tickets', 'view') || isSuperAdmin) && (
-              <>
-                <li className="pt-3">
-                  {sidebarOpen ? (
-                    <button
-                      onClick={() => toggleSection('servicedesk')}
-                      className="w-full flex items-center justify-between px-3 py-2 text-xs font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-wider hover:bg-indigo-50 dark:hover:bg-gray-800 rounded-md transition-colors"
-                    >
-                      <span className="flex items-center gap-1.5">
-                        <LifeBuoy className="w-4 h-4 text-indigo-600" />
-                        <span>Service Desk</span>
-                      </span>
-                      {openSections.servicedesk ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                    </button>
-                  ) : (
-                    <div className="my-1 border-t border-gray-200" />
-                  )}
-                </li>
-
-                {(openSections.servicedesk || !sidebarOpen) && (
+                {/* Leads */}
+                {(can('leads', 'view') || isSuperAdmin) && (
                   <li>
                     <button
-                      onClick={() => navigate('/admin/itsm/tickets')}
-                      title={!sidebarOpen ? 'Support Triage Desk' : undefined}
-                      className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                        activeView === 'itsm-tickets'
-                          ? 'bg-indigo-100 text-indigo-800 font-bold'
+                      onClick={() => handleNav('/admin/leads')}
+                      title={!isExpanded ? 'Leads' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'leads'
+                          ? 'bg-blue-100 text-blue-700'
                           : 'text-gray-700 hover:bg-gray-100'
                       }`}
                     >
-                      <LifeBuoy className="w-5 h-5 flex-shrink-0 text-indigo-600" />
-                      {sidebarOpen && <span className="ml-3 font-semibold">Support Triage Desk</span>}
+                      <Mail className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Leads</span>}
+                    </button>
+                  </li>
+                )}
+
+                {/* Opportunities */}
+                {(can('opportunities', 'view') || isSuperAdmin) && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/opportunities')}
+                      title={!isExpanded ? 'Opportunities' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'opportunities'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <TrendingUp className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Opportunities</span>}
+                    </button>
+                  </li>
+                )}
+
+                {/* Quotes */}
+                {(can('quotes', 'view') || isSuperAdmin) && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/quotes')}
+                      title={!isExpanded ? 'Quotes' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'quotes'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <FileText className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Quotes</span>}
+                    </button>
+                  </li>
+                )}
+
+                {/* Contracts */}
+                {(can('contracts', 'view') || isSuperAdmin) && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/contracts')}
+                      title={!isExpanded ? 'Contracts' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'contracts'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <FileCheck className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Contracts</span>}
                     </button>
                   </li>
                 )}
               </>
             )}
+          </>
+        )}
 
-            {/* Section: Communication */}
-            {(can('announcements', 'view') || isSuperAdmin) && (
+        {/* Section: Customers */}
+        {(can('customers', 'view') || can('customer_360', 'view') || isSuperAdmin) && (
+          <>
+            <li className="pt-3">
+              {isExpanded ? (
+                <button
+                  onClick={() => toggleSection('customers')}
+                  className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider hover:bg-gray-50 rounded-md transition-colors"
+                >
+                  <span>Customers</span>
+                  {openSections.customers ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                </button>
+              ) : (
+                <hr className="border-gray-200 my-2" />
+              )}
+            </li>
+
+            {/* Customers Items */}
+            {(openSections.customers || !isExpanded) && (
               <>
-                <li className="pt-3">
-                  {sidebarOpen ? (
+                {/* Customers */}
+                {(can('customers', 'view') || isSuperAdmin) && (
+                  <li>
                     <button
-                      onClick={() => toggleSection('communication')}
-                      className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider hover:bg-gray-50 rounded-md transition-colors"
+                      onClick={() => handleNav('/admin/customers')}
+                      title={!isExpanded ? 'Customers' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'customers'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
                     >
-                      <span>Communication</span>
-                      {openSections.communication ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                      <Users className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Customers</span>}
                     </button>
-                  ) : (
-                    <hr className="border-gray-200 my-2" />
-                  )}
-                </li>
+                  </li>
+                )}
 
-                {/* Communication Items */}
-                {(openSections.communication || !sidebarOpen) && (
-                  <>
-                    {/* Announcements */}
-                    <li>
-                      <button
-                        onClick={() => navigate('/admin/announcements')}
-                        title={!sidebarOpen ? 'Announcements' : undefined}
-                        className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                          activeView === 'announcements'
-                            ? 'bg-purple-100 text-purple-700'
-                            : 'text-gray-700 hover:bg-gray-100'
-                        }`}
-                      >
-                        <Bell className="w-5 h-5 flex-shrink-0" />
-                        {sidebarOpen && <span className="ml-3">Announcements</span>}
-                      </button>
-                    </li>
-                  </>
+                {/* Customer 360 Hub */}
+                {(can('customer_360', 'view') || isSuperAdmin) && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/customer-360')}
+                      title={!isExpanded ? 'Customer 360° Hub' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'customer-360'
+                          ? 'bg-orange-100 text-orange-800 font-semibold'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <Compass className="w-5 h-5 flex-shrink-0 text-orange-600" />
+                      {isExpanded && <span className="ml-3 truncate">Customer 360 Hub</span>}
+                    </button>
+                  </li>
                 )}
               </>
             )}
+          </>
+        )}
 
-            {/* Section: Governance */}
-            {(can('board_resolutions', 'view') || isSuperAdmin) && (
+        {/* Section: Catalog & Pricing */}
+        {(can('invoices', 'view') || can('rate_cards', 'view') || isSuperAdmin) && (
+          <>
+            <li className="pt-3">
+              {isExpanded ? (
+                <button
+                  onClick={() => toggleSection('catalog')}
+                  className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider hover:bg-gray-50 rounded-md transition-colors"
+                >
+                  <span>Catalog & Pricing</span>
+                  {openSections.catalog ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                </button>
+              ) : (
+                <hr className="border-gray-200 my-2" />
+              )}
+            </li>
+
+            {/* Catalog & Pricing Items */}
+            {(openSections.catalog || !isExpanded) && (
               <>
-                <li className="pt-3">
-                  {sidebarOpen ? (
+                {/* Products */}
+                {(can('invoices', 'view') || isSuperAdmin) && (
+                  <li>
                     <button
-                      onClick={() => toggleSection('governance')}
-                      className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider hover:bg-gray-50 rounded-md transition-colors"
+                      onClick={() => handleNav('/admin/products')}
+                      title={!isExpanded ? 'Products' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'products'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
                     >
-                      <span>Governance</span>
-                      {openSections.governance ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                      <Layers className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Products</span>}
                     </button>
-                  ) : (
-                    <hr className="border-gray-200 my-2" />
-                  )}
-                </li>
+                  </li>
+                )}
 
-                {/* Governance Items */}
-                {(openSections.governance || !sidebarOpen) && (
-                  <>
-                    {/* Board Resolutions */}
-                    <li>
-                      <button
-                        onClick={() => navigate('/admin/board-resolutions')}
-                        title={!sidebarOpen ? 'Board Resolutions' : undefined}
-                        className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                          activeView === 'board-resolutions'
-                            ? 'bg-blue-100 text-blue-700'
-                            : 'text-gray-700 hover:bg-gray-100'
-                        }`}
-                      >
-                        <Gavel className="w-5 h-5 flex-shrink-0" />
-                        {sidebarOpen && <span className="ml-3">Board Resolutions</span>}
-                      </button>
-                    </li>
-                  </>
+                {/* Rate Cards */}
+                {(can('rate_cards', 'view') || isSuperAdmin) && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/rate-cards')}
+                      title={!isExpanded ? 'Rate Cards' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'rate-cards'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <Calculator className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Rate Cards</span>}
+                    </button>
+                  </li>
                 )}
               </>
             )}
+          </>
+        )}
 
-            {/* Section: Reporting & Analytics */}
-            {(can('reporting', 'view') || isSuperAdmin) && (
+        {/* Section: Billing & Revenue */}
+        {(can('subscriptions', 'view') || can('invoices', 'view') || can('payments', 'view') || isSuperAdmin) && (
+          <>
+            <li className="pt-3">
+              {isExpanded ? (
+                <button
+                  onClick={() => toggleSection('billing')}
+                  className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider hover:bg-gray-50 rounded-md transition-colors"
+                >
+                  <span>Billing & Revenue</span>
+                  {openSections.billing ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                </button>
+              ) : (
+                <hr className="border-gray-200 my-2" />
+              )}
+            </li>
+
+            {/* Billing & Revenue Items */}
+            {(openSections.billing || !isExpanded) && (
               <>
-                <li className="pt-3">
-                  {sidebarOpen ? (
+                {/* Subscriptions */}
+                {(can('subscriptions', 'view') || isSuperAdmin) && (
+                  <li>
                     <button
-                      onClick={() => toggleSection('reporting')}
-                      className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider hover:bg-gray-50 rounded-md transition-colors"
+                      onClick={() => handleNav('/admin/subscriptions')}
+                      title={!isExpanded ? 'Subscriptions' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'subscriptions'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
                     >
-                      <span>Reporting & Analytics</span>
-                      {openSections.reporting ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                      <RefreshCw className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Subscriptions</span>}
                     </button>
-                  ) : (
-                    <hr className="border-gray-200 my-2" />
-                  )}
-                </li>
+                  </li>
+                )}
 
-                {/* Reporting & Analytics Items */}
-                {(openSections.reporting || !sidebarOpen) && (
-                  <>
-                    {/* Reporting Hub */}
-                    <li>
-                      <button
-                        onClick={() => navigate('/admin/reporting/hub')}
-                        title={!sidebarOpen ? 'Reporting Hub' : undefined}
-                        className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                          activeView === 'reporting-hub'
-                            ? 'bg-blue-100 text-blue-700'
-                            : 'text-gray-700 hover:bg-gray-100'
-                        }`}
-                      >
-                        <BarChart3 className="w-5 h-5 flex-shrink-0" />
-                        {sidebarOpen && <span className="ml-3">Reporting Hub</span>}
-                      </button>
-                    </li>
+                {/* Invoices */}
+                {(can('invoices', 'view') || isSuperAdmin) && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/invoices')}
+                      title={!isExpanded ? 'Invoices' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'invoices'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <Receipt className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Invoices</span>}
+                    </button>
+                  </li>
+                )}
 
-                    {/* Customer Reporting */}
-                    <li>
-                      <button
-                        onClick={() => navigate('/admin/reporting/customers')}
-                        title={!sidebarOpen ? 'Customer Reporting' : undefined}
-                        className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                          activeView === 'reporting-customers'
-                            ? 'bg-blue-100 text-blue-700'
-                            : 'text-gray-700 hover:bg-gray-100'
-                        }`}
-                      >
-                        <Users className="w-5 h-5 flex-shrink-0" />
-                        {sidebarOpen && <span className="ml-3">Customer Reporting</span>}
-                      </button>
-                    </li>
-
-                    {/* Lead Reporting */}
-                    <li>
-                      <button
-                        onClick={() => navigate('/admin/reporting/leads')}
-                        title={!sidebarOpen ? 'Lead Reporting' : undefined}
-                        className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                          activeView === 'reporting-leads'
-                            ? 'bg-blue-100 text-blue-700'
-                            : 'text-gray-700 hover:bg-gray-100'
-                        }`}
-                      >
-                        <Mail className="w-5 h-5 flex-shrink-0" />
-                        {sidebarOpen && <span className="ml-3">Lead Reporting</span>}
-                      </button>
-                    </li>
-
-                    {/* Opportunity Reporting */}
-                    <li>
-                      <button
-                        onClick={() => navigate('/admin/reporting/opportunities')}
-                        title={!sidebarOpen ? 'Opportunity Reporting' : undefined}
-                        className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                          activeView === 'reporting-opportunities'
-                            ? 'bg-blue-100 text-blue-700'
-                            : 'text-gray-700 hover:bg-gray-100'
-                        }`}
-                      >
-                        <Target className="w-5 h-5 flex-shrink-0" />
-                        {sidebarOpen && <span className="ml-3">Opportunity Reporting</span>}
-                      </button>
-                    </li>
-
-                    {/* Subscription Reporting */}
-                    <li>
-                      <button
-                        onClick={() => navigate('/admin/reporting/subscriptions')}
-                        title={!sidebarOpen ? 'Subscription Reporting' : undefined}
-                        className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                          activeView === 'reporting-subscriptions'
-                            ? 'bg-blue-100 text-blue-700'
-                            : 'text-gray-700 hover:bg-gray-100'
-                        }`}
-                      >
-                        <Wallet className="w-5 h-5 flex-shrink-0" />
-                        {sidebarOpen && <span className="ml-3">Subscription Reporting</span>}
-                      </button>
-                    </li>
-
-                    {/* Quote Reporting */}
-                    <li>
-                      <button
-                        onClick={() => navigate('/admin/reporting/quotes')}
-                        title={!sidebarOpen ? 'Quote Reporting' : undefined}
-                        className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                          activeView === 'reporting-quotes'
-                            ? 'bg-blue-100 text-blue-700'
-                            : 'text-gray-700 hover:bg-gray-100'
-                        }`}
-                      >
-                        <FileText className="w-5 h-5 flex-shrink-0" />
-                        {sidebarOpen && <span className="ml-3">Quote Reporting</span>}
-                      </button>
-                    </li>
-
-                    {/* Invoice Reporting */}
-                    <li>
-                      <button
-                        onClick={() => navigate('/admin/reporting/invoices')}
-                        title={!sidebarOpen ? 'Invoice Reporting' : undefined}
-                        className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                          activeView === 'reporting-invoices'
-                            ? 'bg-blue-100 text-blue-700'
-                            : 'text-gray-700 hover:bg-gray-100'
-                        }`}
-                      >
-                        <Receipt className="w-5 h-5 flex-shrink-0" />
-                        {sidebarOpen && <span className="ml-3">Invoice Reporting</span>}
-                      </button>
-                    </li>
-
-                    {/* HR Reporting */}
-                    <li>
-                      {sidebarOpen ? (
-                        <button
-                          onClick={() => toggleReportingSub('hr')}
-                          className={`w-full flex items-center justify-between px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView.startsWith('reporting-hr')
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <span className="flex items-center">
-                            <UserCheck className="w-5 h-5 flex-shrink-0" />
-                            <span className="ml-3">HR Reporting</span>
-                          </span>
-                          {reportingSubOpen['hr'] ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() => navigate('/admin/reporting/hr')}
-                          title="HR Reporting"
-                          className={`w-full flex items-center justify-center px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView.startsWith('reporting-hr')
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          <UserCheck className="w-5 h-5 flex-shrink-0" />
-                        </button>
-                      )}
-                      {(reportingSubOpen['hr'] || !sidebarOpen) && (
-                        <ul className="mt-1 ml-4 space-y-1 border-l-2 border-gray-200 pl-2">
-                          <li>
-                            <button
-                              onClick={() => navigate('/admin/reporting/hr/attendance')}
-                              className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                                activeView === 'reporting-hr-attendance'
-                                  ? 'bg-blue-100 text-blue-700'
-                                  : 'text-gray-600 hover:bg-gray-100'
-                              }`}
-                            >
-                              Employee Attendance
-                            </button>
-                          </li>
-                          <li>
-                            <button
-                              onClick={() => navigate('/admin/reporting/hr/leave')}
-                              className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                                activeView === 'reporting-hr-leave'
-                                  ? 'bg-blue-100 text-blue-700'
-                                  : 'text-gray-600 hover:bg-gray-100'
-                              }`}
-                            >
-                              Leave
-                            </button>
-                          </li>
-                          <li>
-                            <button
-                              onClick={() => navigate('/admin/reporting/hr/compensation')}
-                              className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                                activeView === 'reporting-hr-compensation'
-                                  ? 'bg-blue-100 text-blue-700'
-                                  : 'text-gray-600 hover:bg-gray-100'
-                              }`}
-                            >
-                              Compensation
-                            </button>
-                          </li>
-                          <li>
-                            <button
-                              onClick={() => navigate('/admin/reporting/hr/performance')}
-                              className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                                activeView === 'reporting-hr-performance'
-                                  ? 'bg-blue-100 text-blue-700'
-                                  : 'text-gray-600 hover:bg-gray-100'
-                              }`}
-                            >
-                              Review & Feedback
-                            </button>
-                          </li>
-                        </ul>
-                      )}
-                    </li>
-                  </>
+                {/* Payments */}
+                {(can('payments', 'view') || isSuperAdmin) && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/payments')}
+                      title={!isExpanded ? 'Payments' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'payments'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <CreditCard className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Payments</span>}
+                    </button>
+                  </li>
                 )}
               </>
             )}
+          </>
+        )}
 
-            {/* Section: Configuration */}
-            {(can('settings', 'view') || can('roles', 'view') || isSuperAdmin) && (
+        {/* Section: Finance */}
+        {(can('finance', 'view') || can('income', 'view') || can('expenses', 'view') || isSuperAdmin) && (
+          <>
+            <li className="pt-3">
+              {isExpanded ? (
+                <button
+                  onClick={() => toggleSection('finance')}
+                  className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider hover:bg-gray-50 rounded-md transition-colors"
+                >
+                  <span>Finance</span>
+                  {openSections.finance ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                </button>
+              ) : (
+                <hr className="border-gray-200 my-2" />
+              )}
+            </li>
+
+            {/* Finance Items */}
+            {(openSections.finance || !isExpanded) && (
               <>
-                <li className="pt-3">
-                  {sidebarOpen ? (
+                {/* Finance Reports */}
+                {(can('finance', 'view') || isSuperAdmin) && (
+                  <li>
                     <button
-                      onClick={() => toggleSection('configuration')}
-                      className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider hover:bg-gray-50 rounded-md transition-colors"
+                      onClick={() => handleNav('/admin/finance')}
+                      title={!isExpanded ? 'Finance Reports' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'finance'
+                          ? 'bg-green-100 text-green-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
                     >
-                      <span>Settings</span>
-                      {openSections.configuration ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                      <BarChart3 className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Finance Reports</span>}
                     </button>
-                  ) : (
-                    <hr className="border-gray-200 my-2" />
-                  )}
+                  </li>
+                )}
+
+                {/* GST Reporting (Indian Entity) */}
+                {(can('finance', 'view') || isSuperAdmin) && !isIrishEntity && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/finance/gst')}
+                      title={!isExpanded ? 'GST Return (GSTR-3B)' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'finance-gst'
+                          ? 'bg-green-100 text-green-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <Landmark className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">GST Return (GSTR-3B)</span>}
+                    </button>
+                  </li>
+                )}
+
+                {/* VAT Reporting (Irish Entity) */}
+                {(can('finance', 'view') || isSuperAdmin) && isIrishEntity && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/finance/vat')}
+                      title={!isExpanded ? 'VAT Return (VAT 3)' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'finance-vat'
+                          ? 'bg-green-100 text-green-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <Landmark className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">VAT Return (VAT 3)</span>}
+                    </button>
+                  </li>
+                )}
+
+                {/* Income */}
+                {(can('income', 'view') || isSuperAdmin) && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/income')}
+                      title={!isExpanded ? 'Income' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'income'
+                          ? 'bg-green-100 text-green-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <TrendingUp className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Income</span>}
+                    </button>
+                  </li>
+                )}
+
+                {/* Expenses */}
+                {(can('expenses', 'view') || isSuperAdmin) && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/expenses')}
+                      title={!isExpanded ? 'Expenses' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'expenses'
+                          ? 'bg-orange-100 text-orange-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <Wallet className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Expenses</span>}
+                    </button>
+                  </li>
+                )}
+              </>
+            )}
+          </>
+        )}
+
+        {/* Section: HR & Operations */}
+        {(can('employees', 'view') || can('attendance', 'view') || can('leave', 'view') || can('compensation', 'view') || can('performance', 'view') || can('settlement', 'view') || can('policies', 'view') || isSuperAdmin) && (
+          <>
+            <li className="pt-3">
+              {isExpanded ? (
+                <button
+                  onClick={() => toggleSection('hr')}
+                  className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider hover:bg-gray-50 rounded-md transition-colors"
+                >
+                  <span>HR & Operations</span>
+                  {openSections.hr ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                </button>
+              ) : (
+                <hr className="border-gray-200 my-2" />
+              )}
+            </li>
+
+            {/* HR & Operations Items */}
+            {(openSections.hr || !isExpanded) && (
+              <>
+                {/* Employees & Docs */}
+                {(can('employees', 'view') || isSuperAdmin) && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/hr/employees')}
+                      title={!isExpanded ? 'Employees & Docs' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'hr-employees'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <Users className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Employees & Docs</span>}
+                    </button>
+                  </li>
+                )}
+
+                {/* Attendance */}
+                {(can('attendance', 'view') || isSuperAdmin) && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/hr/attendance')}
+                      title={!isExpanded ? 'Attendance' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'hr-attendance'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <Clock className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Attendance</span>}
+                    </button>
+                  </li>
+                )}
+
+                {/* Leave Management */}
+                {(can('leave', 'view') || isSuperAdmin) && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/hr/leave')}
+                      title={!isExpanded ? 'Leave Management' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'hr-leave'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <Calendar className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Leave Management</span>}
+                    </button>
+                  </li>
+                )}
+
+                {/* Compensation */}
+                {(can('compensation', 'view') || isSuperAdmin) && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/hr/compensation')}
+                      title={!isExpanded ? 'Compensation' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'hr-compensation'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <Banknote className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Compensation</span>}
+                    </button>
+                  </li>
+                )}
+
+                {/* Reviews & Feedback */}
+                {(can('performance', 'view') || isSuperAdmin) && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/hr/performance')}
+                      title={!isExpanded ? 'Reviews & Feedback' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'hr-performance'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <Award className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Reviews & Feedback</span>}
+                    </button>
+                  </li>
+                )}
+
+                {/* Settlement */}
+                {(can('settlement', 'view') || isSuperAdmin) && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/hr/settlement')}
+                      title={!isExpanded ? 'Settlement' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'hr-settlement'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <DollarSign className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Settlement</span>}
+                    </button>
+                  </li>
+                )}
+
+                {/* TDS Report */}
+                {(can('compensation', 'view') || isSuperAdmin) && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/hr/tds-report')}
+                      title={!isExpanded ? 'TDS Report' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'hr-tds-report'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <FileText className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">TDS Report</span>}
+                    </button>
+                  </li>
+                )}
+
+                {/* Policies & SOPs */}
+                {(can('policies', 'view') || isSuperAdmin) && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/hr/policies')}
+                      title={!isExpanded ? 'Policies & SOPs' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'hr-policies'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <ShieldCheck className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Policies & SOPs</span>}
+                    </button>
+                  </li>
+                )}
+              </>
+            )}
+          </>
+        )}
+
+        {/* Section: Service Desk */}
+        {(can('itsm_tickets', 'view') || isSuperAdmin) && (
+          <>
+            <li className="pt-3">
+              {isExpanded ? (
+                <button
+                  onClick={() => toggleSection('servicedesk')}
+                  className="w-full flex items-center justify-between px-3 py-2 text-xs font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-wider hover:bg-indigo-50 dark:hover:bg-gray-800 rounded-md transition-colors"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <LifeBuoy className="w-4 h-4 text-indigo-600" />
+                    <span>Service Desk</span>
+                  </span>
+                  {openSections.servicedesk ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                </button>
+              ) : (
+                <div className="my-1 border-t border-gray-200" />
+              )}
+            </li>
+
+            {(openSections.servicedesk || !isExpanded) && (
+              <li>
+                <button
+                  onClick={() => handleNav('/admin/itsm/tickets')}
+                  title={!isExpanded ? 'Support Triage Desk' : undefined}
+                  className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                    activeView === 'itsm-tickets'
+                      ? 'bg-indigo-100 text-indigo-800 font-bold'
+                      : 'text-gray-700 hover:bg-gray-100'
+                  }`}
+                >
+                  <LifeBuoy className="w-5 h-5 flex-shrink-0 text-indigo-600" />
+                  {isExpanded && <span className="ml-3 font-semibold truncate">Support Triage Desk</span>}
+                </button>
+              </li>
+            )}
+          </>
+        )}
+
+        {/* Section: Communication */}
+        {(can('announcements', 'view') || isSuperAdmin) && (
+          <>
+            <li className="pt-3">
+              {isExpanded ? (
+                <button
+                  onClick={() => toggleSection('communication')}
+                  className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider hover:bg-gray-50 rounded-md transition-colors"
+                >
+                  <span>Communication</span>
+                  {openSections.communication ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                </button>
+              ) : (
+                <hr className="border-gray-200 my-2" />
+              )}
+            </li>
+
+            {(openSections.communication || !isExpanded) && (
+              <li>
+                <button
+                  onClick={() => handleNav('/admin/announcements')}
+                  title={!isExpanded ? 'Announcements' : undefined}
+                  className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                    activeView === 'announcements'
+                      ? 'bg-purple-100 text-purple-700'
+                      : 'text-gray-700 hover:bg-gray-100'
+                  }`}
+                >
+                  <Bell className="w-5 h-5 flex-shrink-0" />
+                  {isExpanded && <span className="ml-3 truncate">Announcements</span>}
+                </button>
+              </li>
+            )}
+          </>
+        )}
+
+        {/* Section: Governance */}
+        {(can('board_resolutions', 'view') || isSuperAdmin) && (
+          <>
+            <li className="pt-3">
+              {isExpanded ? (
+                <button
+                  onClick={() => toggleSection('governance')}
+                  className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider hover:bg-gray-50 rounded-md transition-colors"
+                >
+                  <span>Governance</span>
+                  {openSections.governance ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                </button>
+              ) : (
+                <hr className="border-gray-200 my-2" />
+              )}
+            </li>
+
+            {(openSections.governance || !isExpanded) && (
+              <li>
+                <button
+                  onClick={() => handleNav('/admin/board-resolutions')}
+                  title={!isExpanded ? 'Board Resolutions' : undefined}
+                  className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                    activeView === 'board-resolutions'
+                      ? 'bg-blue-100 text-blue-700'
+                      : 'text-gray-700 hover:bg-gray-100'
+                  }`}
+                >
+                  <Gavel className="w-5 h-5 flex-shrink-0" />
+                  {isExpanded && <span className="ml-3 truncate">Board Resolutions</span>}
+                </button>
+              </li>
+            )}
+          </>
+        )}
+
+        {/* Section: Reporting & Analytics */}
+        {(can('reporting', 'view') || isSuperAdmin) && (
+          <>
+            <li className="pt-3">
+              {isExpanded ? (
+                <button
+                  onClick={() => toggleSection('reporting')}
+                  className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider hover:bg-gray-50 rounded-md transition-colors"
+                >
+                  <span>Reporting & Analytics</span>
+                  {openSections.reporting ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                </button>
+              ) : (
+                <hr className="border-gray-200 my-2" />
+              )}
+            </li>
+
+            {(openSections.reporting || !isExpanded) && (
+              <>
+                <li>
+                  <button
+                    onClick={() => handleNav('/admin/reporting/hub')}
+                    title={!isExpanded ? 'Reporting Hub' : undefined}
+                    className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                      activeView === 'reporting-hub'
+                        ? 'bg-blue-100 text-blue-700'
+                        : 'text-gray-700 hover:bg-gray-100'
+                    }`}
+                  >
+                    <BarChart3 className="w-5 h-5 flex-shrink-0" />
+                    {isExpanded && <span className="ml-3 truncate">Reporting Hub</span>}
+                  </button>
                 </li>
 
-                {/* Settings Items */}
-                {(openSections.configuration || !sidebarOpen) && (
-                  <>
-                    {/* Settings */}
-                    {(can('settings', 'view') || isSuperAdmin) && (
+                <li>
+                  <button
+                    onClick={() => handleNav('/admin/reporting/customers')}
+                    title={!isExpanded ? 'Customer Reporting' : undefined}
+                    className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                      activeView === 'reporting-customers'
+                        ? 'bg-blue-100 text-blue-700'
+                        : 'text-gray-700 hover:bg-gray-100'
+                    }`}
+                  >
+                    <Users className="w-5 h-5 flex-shrink-0" />
+                    {isExpanded && <span className="ml-3 truncate">Customer Reporting</span>}
+                  </button>
+                </li>
+
+                <li>
+                  <button
+                    onClick={() => handleNav('/admin/reporting/leads')}
+                    title={!isExpanded ? 'Lead Reporting' : undefined}
+                    className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                      activeView === 'reporting-leads'
+                        ? 'bg-blue-100 text-blue-700'
+                        : 'text-gray-700 hover:bg-gray-100'
+                    }`}
+                  >
+                    <Mail className="w-5 h-5 flex-shrink-0" />
+                    {isExpanded && <span className="ml-3 truncate">Lead Reporting</span>}
+                  </button>
+                </li>
+
+                <li>
+                  <button
+                    onClick={() => handleNav('/admin/reporting/opportunities')}
+                    title={!isExpanded ? 'Opportunity Reporting' : undefined}
+                    className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                      activeView === 'reporting-opportunities'
+                        ? 'bg-blue-100 text-blue-700'
+                        : 'text-gray-700 hover:bg-gray-100'
+                    }`}
+                  >
+                    <Target className="w-5 h-5 flex-shrink-0" />
+                    {isExpanded && <span className="ml-3 truncate">Opportunity Reporting</span>}
+                  </button>
+                </li>
+
+                <li>
+                  <button
+                    onClick={() => handleNav('/admin/reporting/subscriptions')}
+                    title={!isExpanded ? 'Subscription Reporting' : undefined}
+                    className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                      activeView === 'reporting-subscriptions'
+                        ? 'bg-blue-100 text-blue-700'
+                        : 'text-gray-700 hover:bg-gray-100'
+                    }`}
+                  >
+                    <Wallet className="w-5 h-5 flex-shrink-0" />
+                    {isExpanded && <span className="ml-3 truncate">Subscription Reporting</span>}
+                  </button>
+                </li>
+
+                <li>
+                  <button
+                    onClick={() => handleNav('/admin/reporting/quotes')}
+                    title={!isExpanded ? 'Quote Reporting' : undefined}
+                    className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                      activeView === 'reporting-quotes'
+                        ? 'bg-blue-100 text-blue-700'
+                        : 'text-gray-700 hover:bg-gray-100'
+                    }`}
+                  >
+                    <FileText className="w-5 h-5 flex-shrink-0" />
+                    {isExpanded && <span className="ml-3 truncate">Quote Reporting</span>}
+                  </button>
+                </li>
+
+                <li>
+                  <button
+                    onClick={() => handleNav('/admin/reporting/invoices')}
+                    title={!isExpanded ? 'Invoice Reporting' : undefined}
+                    className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                      activeView === 'reporting-invoices'
+                        ? 'bg-blue-100 text-blue-700'
+                        : 'text-gray-700 hover:bg-gray-100'
+                    }`}
+                  >
+                    <Receipt className="w-5 h-5 flex-shrink-0" />
+                    {isExpanded && <span className="ml-3 truncate">Invoice Reporting</span>}
+                  </button>
+                </li>
+
+                {/* HR Reporting Submenu */}
+                <li>
+                  {isExpanded ? (
+                    <button
+                      onClick={() => toggleReportingSub('hr')}
+                      className={`w-full flex items-center justify-between px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView.startsWith('reporting-hr')
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <span className="flex items-center">
+                        <UserCheck className="w-5 h-5 flex-shrink-0" />
+                        <span className="ml-3 truncate">HR Reporting</span>
+                      </span>
+                      {reportingSubOpen['hr'] ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => handleNav('/admin/reporting/hr')}
+                      title="HR Reporting"
+                      className={`w-full flex items-center justify-center px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView.startsWith('reporting-hr')
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <UserCheck className="w-5 h-5 flex-shrink-0" />
+                    </button>
+                  )}
+                  {(reportingSubOpen['hr'] || !isExpanded) && (
+                    <ul className="mt-1 ml-4 space-y-1 border-l-2 border-gray-200 pl-2">
                       <li>
                         <button
-                          onClick={() => navigate('/admin/settings')}
-                          title={!sidebarOpen ? 'Settings' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'settings'
+                          onClick={() => handleNav('/admin/reporting/hr/attendance')}
+                          className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                            activeView === 'reporting-hr-attendance'
                               ? 'bg-blue-100 text-blue-700'
-                              : 'text-gray-700 hover:bg-gray-100'
+                              : 'text-gray-600 hover:bg-gray-100'
                           }`}
                         >
-                          <Settings className="w-5 h-5 flex-shrink-0" />
-                          {sidebarOpen && <span className="ml-3">Settings</span>}
+                          Employee Attendance
                         </button>
                       </li>
-                    )}
-
-                    {/* Roles & Permissions */}
-                    {(can('roles', 'view') || isSuperAdmin) && (
                       <li>
                         <button
-                          onClick={() => navigate('/admin/roles')}
-                          title={!sidebarOpen ? 'Roles & Permissions' : undefined}
-                          className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                            activeView === 'roles' || activeView === 'users'
-                              ? 'bg-indigo-100 text-indigo-700 font-semibold'
-                              : 'text-gray-700 hover:bg-gray-100'
+                          onClick={() => handleNav('/admin/reporting/hr/leave')}
+                          className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                            activeView === 'reporting-hr-leave'
+                              ? 'bg-blue-100 text-blue-700'
+                              : 'text-gray-600 hover:bg-gray-100'
                           }`}
                         >
-                          <ShieldCheck className="w-5 h-5 flex-shrink-0 text-indigo-600" />
-                          {sidebarOpen && <span className="ml-3">Roles & Permissions</span>}
+                          Leave
                         </button>
                       </li>
-                    )}
-                  </>
+                      <li>
+                        <button
+                          onClick={() => handleNav('/admin/reporting/hr/compensation')}
+                          className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                            activeView === 'reporting-hr-compensation'
+                              ? 'bg-blue-100 text-blue-700'
+                              : 'text-gray-600 hover:bg-gray-100'
+                          }`}
+                        >
+                          Compensation
+                        </button>
+                      </li>
+                      <li>
+                        <button
+                          onClick={() => handleNav('/admin/reporting/hr/performance')}
+                          className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                            activeView === 'reporting-hr-performance'
+                              ? 'bg-blue-100 text-blue-700'
+                              : 'text-gray-600 hover:bg-gray-100'
+                          }`}
+                        >
+                          Review & Feedback
+                        </button>
+                      </li>
+                    </ul>
+                  )}
+                </li>
+              </>
+            )}
+          </>
+        )}
+
+        {/* Section: Configuration */}
+        {(can('settings', 'view') || can('roles', 'view') || isSuperAdmin) && (
+          <>
+            <li className="pt-3">
+              {isExpanded ? (
+                <button
+                  onClick={() => toggleSection('configuration')}
+                  className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider hover:bg-gray-50 rounded-md transition-colors"
+                >
+                  <span>Settings</span>
+                  {openSections.configuration ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                </button>
+              ) : (
+                <hr className="border-gray-200 my-2" />
+              )}
+            </li>
+
+            {(openSections.configuration || !isExpanded) && (
+              <>
+                {(can('settings', 'view') || isSuperAdmin) && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/settings')}
+                      title={!isExpanded ? 'Settings' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'settings'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <Settings className="w-5 h-5 flex-shrink-0" />
+                      {isExpanded && <span className="ml-3 truncate">Settings</span>}
+                    </button>
+                  </li>
+                )}
+
+                {(can('roles', 'view') || isSuperAdmin) && (
+                  <li>
+                    <button
+                      onClick={() => handleNav('/admin/roles')}
+                      title={!isExpanded ? 'Roles & Permissions' : undefined}
+                      className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                        activeView === 'roles' || activeView === 'users'
+                          ? 'bg-indigo-100 text-indigo-700 font-semibold'
+                          : 'text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      <ShieldCheck className="w-5 h-5 flex-shrink-0 text-indigo-600" />
+                      {isExpanded && <span className="ml-3 truncate">Roles & Permissions</span>}
+                    </button>
+                  </li>
                 )}
               </>
             )}
+          </>
+        )}
+      </>
+    );
+  };
+
+  const renderSidebarFooter = (isMobile: boolean = false) => {
+    const isExpanded = isMobile || sidebarOpen;
+    return (
+      <div className="border-t border-gray-200 p-4 flex-shrink-0 bg-white">
+        {isExpanded && user && (
+          <div className="mb-3">
+            <p className="text-xs text-gray-500">Logged in as:</p>
+            <p className="text-sm font-medium text-gray-900 truncate">{user.email}</p>
+            <div className="mt-1">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                {currentRole?.name || (isSuperAdmin ? 'Super Admin' : 'Standard User')}
+              </span>
+            </div>
+          </div>
+        )}
+        <button
+          onClick={handleLogout}
+          title={!isExpanded ? 'Logout' : undefined}
+          className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm text-red-600 hover:bg-red-50 rounded-md transition-colors`}
+        >
+          <LogOut className="w-5 h-5 flex-shrink-0 text-red-600" />
+          {isExpanded && <span className="ml-3 font-medium">Logout</span>}
+        </button>
+      </div>
+    );
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-100 flex relative w-full overflow-x-hidden">
+      {/* Mobile Drawer Backdrop */}
+      {mobileMenuOpen && (
+        <div 
+          className="fixed inset-0 bg-gray-900/50 backdrop-blur-xs z-40 lg:hidden transition-opacity duration-300"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Mobile Navigation Drawer */}
+      <div 
+        className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-white shadow-2xl flex flex-col h-full transform transition-transform duration-300 ease-in-out lg:hidden ${
+          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Admin Navigation"
+      >
+        <div className="h-16 flex items-center justify-between px-4 border-b border-gray-200 flex-shrink-0 bg-white">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-sm shadow-xs">
+              K
+            </div>
+            <div>
+              <h1 className="text-base font-bold text-gray-900 leading-tight">Admin Portal</h1>
+              <p className="text-[10px] text-gray-500">Kdadks Management</p>
+            </div>
+          </div>
+          <button
+            onClick={() => setMobileMenuOpen(false)}
+            className="p-2 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+            aria-label="Close navigation menu"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <nav className="flex-1 py-4 overflow-y-auto min-h-0">
+          <ul className="space-y-1 px-3">
+            {renderSidebarNav(true)}
           </ul>
         </nav>
 
-        {/* Sidebar Footer */}
-        <div className="border-t border-gray-200 p-4 flex-shrink-0">
+        {renderSidebarFooter(true)}
+      </div>
+
+      {/* Desktop Sidebar (hidden on mobile/tablet, visible on lg+) */}
+      <aside 
+        className={`hidden lg:flex flex-col h-screen sticky top-0 flex-shrink-0 bg-white shadow-lg transition-all duration-300 z-30 ${
+          sidebarOpen ? 'w-64' : 'w-20'
+        }`}
+      >
+        {/* Desktop Sidebar Header */}
+        <div className="h-16 flex items-center justify-between px-4 border-b border-gray-200 flex-shrink-0">
           {sidebarOpen && (
-            <div className="mb-3">
-              <p className="text-xs text-gray-500">Logged in as:</p>
-              <p className="text-sm font-medium text-gray-900 truncate">{user.email}</p>
-              <div className="mt-1">
-                <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                  {currentRole?.name || (isSuperAdmin ? 'Super Admin' : 'Standard User')}
-                </span>
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-md bg-blue-600 flex items-center justify-center text-white font-bold text-xs shadow-xs">
+                K
               </div>
+              <h1 className="text-base font-bold text-gray-900">Admin Portal</h1>
             </div>
           )}
           <button
-            onClick={handleLogout}
-            title={!sidebarOpen ? 'Logout' : undefined}
-            className={`w-full flex items-center ${!sidebarOpen ? 'justify-center' : ''} px-3 py-2 text-sm text-red-600 hover:bg-red-50 rounded-md transition-colors`}
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            className={`p-2 rounded-md hover:bg-gray-100 transition-colors ${!sidebarOpen ? 'mx-auto' : ''}`}
+            title={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+            aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
           >
-            <LogOut className="w-5 h-5 flex-shrink-0 text-red-600" />
-            {sidebarOpen && <span className="ml-3">Logout</span>}
+            {sidebarOpen ? <ChevronLeft className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
           </button>
         </div>
-      </div>
 
-      {/* Main Content */}
-      <div className="flex-1 overflow-auto">
-         {/* Top Header */}
-         <header className="bg-white shadow-sm border-b border-gray-200 h-16 flex items-center justify-between px-6">
-           <h2 className="text-xl font-semibold text-gray-900 capitalize">
-             {activeView === 'dashboard' ? 'Dashboard' : 
-              activeView.startsWith('reporting-') ? activeView.replace('reporting-', '').replace(/-/g, ' ') :
-              activeView.replace(/-/g, ' ')}
-           </h2>
-          <div className="flex items-center gap-3">
+        {/* Desktop Sidebar Navigation */}
+        <nav className="flex-1 py-4 overflow-y-auto min-h-0">
+          <ul className="space-y-1 px-2">
+            {renderSidebarNav(false)}
+          </ul>
+        </nav>
+
+        {renderSidebarFooter(false)}
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="flex-1 min-w-0 flex flex-col min-h-screen bg-gray-100">
+        {/* Top Header */}
+        <header className="bg-white shadow-xs border-b border-gray-200 min-h-16 py-2 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-20">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            {/* Mobile hamburger menu toggle button */}
+            <button
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden p-2 rounded-lg text-gray-600 hover:text-gray-900 hover:bg-gray-100 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 flex-shrink-0"
+              aria-label="Open navigation menu"
+              title="Open menu"
+            >
+              <Menu className="w-6 h-6" />
+            </button>
+            <h2 className="text-base sm:text-lg md:text-xl font-bold text-gray-900 capitalize truncate">
+              {activeView === 'dashboard' ? 'Dashboard' : 
+               activeView.startsWith('reporting-') ? activeView.replace('reporting-', '').replace(/-/g, ' ') :
+               activeView.replace(/-/g, ' ')}
+            </h2>
+          </div>
+          <div className="flex items-center gap-2 flex-shrink-0">
             <CompanySelector
               companies={companies}
               selectedId={selectedCompany?.id ?? null}
               onChange={selectCompany}
+              className="max-w-[150px] xs:max-w-[200px] sm:max-w-xs text-xs sm:text-sm"
             />
           </div>
         </header>
 
         {/* Main Content Area */}
-        <main className="p-6">
+        <main className="p-3 sm:p-4 md:p-6 flex-1 min-w-0 overflow-y-auto">
           {/* Success Message */}
           {showSuccessMessage && (
             <div className="mb-6 bg-green-50 border border-green-200 rounded-lg p-4 transition-all duration-500 ease-in-out">
@@ -1707,7 +1861,7 @@ const SimpleAdminDashboard: React.FC = () => {
               {(can('leads', 'view') || can('quotes', 'view') || can('customer_360', 'view') || can('contracts', 'view') || isSuperAdmin) && (
                 <div className="mb-6">
                   <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-3">Sales & Customer Operations</h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
                     {/* Leads Card */}
                     {(can('leads', 'view') || isSuperAdmin) && (
                       <div 
@@ -1795,7 +1949,7 @@ const SimpleAdminDashboard: React.FC = () => {
               {(can('invoices', 'view') || can('payments', 'view') || can('subscriptions', 'view') || can('finance', 'view') || isSuperAdmin) && (
                 <div className="mb-6">
                   <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-3">Billing & Revenue</h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
                     {/* Invoices Card */}
                     {(can('invoices', 'view') || isSuperAdmin) && (
                       <div 
@@ -1887,7 +2041,7 @@ const SimpleAdminDashboard: React.FC = () => {
               {(can('employees', 'view') || can('compensation', 'view') || can('settlement', 'view') || isSuperAdmin) && (
                 <div className="mb-8">
                   <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-3">HR & Operations</h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
                     {/* Employees Card */}
                     {(can('employees', 'view') || isSuperAdmin) && (
                       <div 
@@ -1970,9 +2124,9 @@ const SimpleAdminDashboard: React.FC = () => {
               )}
 
               {/* Quick Actions */}
-              <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-200 mb-8">
+              <div className="bg-white p-4 sm:p-6 rounded-lg shadow-sm border border-gray-200 mb-8">
                 <h3 className="text-lg font-semibold text-gray-900 mb-4">Quick Actions</h3>
-                <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-4">
+                <div className="grid grid-cols-2 xs:grid-cols-3 sm:grid-cols-4 lg:grid-cols-8 gap-3 sm:gap-4">
                   {/* Customer 360 */}
                   {(can('customer_360', 'view') || isSuperAdmin) && (
                     <button

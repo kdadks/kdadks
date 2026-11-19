@@ -136,10 +136,10 @@ export const EditInvoice: React.FC<EditInvoiceProps> = ({
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Edit Header */}
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-8">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h1 className="text-3xl font-bold text-slate-900">Edit Invoice</h1>
-              <div className="mt-2 flex items-center space-x-4 text-sm text-gray-600">
+              <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">Edit Invoice</h1>
+              <div className="mt-2 flex flex-wrap items-center gap-2 sm:gap-4 text-sm text-gray-600">
                 <div className="flex items-center">
                   <span className="font-medium">Invoice Number:</span>
                   <span className="ml-2 px-2 py-1 bg-gray-100 rounded text-gray-800 font-mono">

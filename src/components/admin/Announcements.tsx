@@ -203,18 +203,18 @@ export const Announcements: React.FC = () => {
   };
 
   return (
-    <div className="p-6">
-      <div className="flex items-center justify-between mb-6">
+    <div className="p-4 sm:p-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center">
-            <Bell className="w-8 h-8 mr-3 text-primary-600" />
+          <h1 className="text-xl sm:text-2xl font-bold text-gray-900 flex items-center">
+            <Bell className="w-7 h-7 sm:w-8 sm:h-8 mr-2 sm:mr-3 text-primary-600" />
             Announcements
           </h1>
-          <p className="text-gray-600 mt-1">Broadcast messages to employees</p>
+          <p className="text-gray-600 mt-1 text-sm">Broadcast messages to employees</p>
         </div>
         <button
           onClick={() => setShowCreateModal(true)}
-          className="flex items-center px-4 py-2 bg-primary-600 text-white rounded-md hover:bg-primary-700"
+          className="flex items-center justify-center px-4 py-2 bg-primary-600 text-white rounded-md hover:bg-primary-700 text-sm font-medium"
         >
           <Plus className="w-5 h-5 mr-2" />
           New Announcement
@@ -223,7 +223,7 @@ export const Announcements: React.FC = () => {
 
       {/* Filters */}
       <div className="bg-white rounded-lg shadow p-4 mb-6">
-        <div className="flex items-center gap-4">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
           <div className="flex-1 relative">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
             <input
@@ -275,7 +275,7 @@ export const Announcements: React.FC = () => {
             >
               <div className="flex items-start justify-between">
                 <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-2">
+                  <div className="flex flex-wrap items-center gap-2 mb-2">
                     {announcement.is_pinned && (
                       <Pin className="w-5 h-5 text-primary-600" />
                     )}

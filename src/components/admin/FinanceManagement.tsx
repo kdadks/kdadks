@@ -1,26 +1,32 @@
 import React, { useState, useEffect, useRef } from 'react';
-import jsPDF from 'jspdf';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
-  TrendingUp, TrendingDown, DollarSign, PieChart, Calendar, Download,
-  Plus, Search, Filter, X, ArrowUpRight, ArrowDownRight, Building2,
-  CreditCard, FileText, Receipt, Users, AlertTriangle, CheckCircle,
-  BarChart3, Wallet, RefreshCw, Eye, Edit, Trash2, ChevronLeft, ChevronRight, Printer
+  TrendingUp, TrendingDown, DollarSign, PieChart, Download,
+  ArrowUpRight, ArrowDownRight,
+  CreditCard, FileText, Receipt, Users, AlertTriangle,
+  BarChart3, Wallet, RefreshCw, Eye, ChevronLeft, ChevronRight, ShieldCheck,
+  Landmark
 } from 'lucide-react';
 import {
   financeService,
   FinancialSummary,
   FinancialHealth,
-  FinancialTransaction
+  FinancialTransaction,
+  GSTReportSummary,
+  VATReportSummary
 } from '../../services/financeService';
 import { invoiceService } from '../../services/invoiceService';
-import { PDFBrandingUtils } from '../../utils/pdfBrandingUtils';
-import type { CompanySettings, Country } from '../../types/invoice';
+import type { CompanySettings } from '../../types/invoice';
 import { useToast } from '../ui/ToastProvider';
 import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import { useCompanyContext } from '../../contexts/CompanyContext';
+import { generateFinanceReportPDF } from '../../utils/financeReportPDFGenerator';
+import { generateGSTReportPDF } from '../../utils/gstReportPDFGenerator';
+import { generateVATReportPDF } from '../../utils/vatReportPDFGenerator';
+import { DocumentPreviewModal } from '../shared/DocumentPreviewModal';
 
-type ViewType = 'dashboard' | 'transactions' | 'reports';
+type ViewType = 'dashboard' | 'transactions' | 'reports' | 'gst' | 'vat';
 type PeriodType = 'monthly' | 'quarterly' | 'yearly';
 
 const transactionTypeColors: Record<string, string> = {
@@ -64,59 +70,155 @@ const formatCurrency = (amount: number, currencyCode: string = 'INR') => {
       currency: code,
       maximumFractionDigits: 2
     }).format(amount);
-  } catch (e) {
+  } catch {
     return `${code} ${amount.toFixed(2)}`;
   }
 };
 
-const formatDate = (date: string) => {
-  return new Date(date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+const formatDate = (date: string, isIrish: boolean = false) => {
+  return new Date(date).toLocaleDateString(isIrish ? 'en-IE' : 'en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 };
 
-const FinanceManagement: React.FC = () => {
+interface FinanceManagementProps {
+  initialTab?: ViewType;
+}
+
+const FinanceManagement: React.FC<FinanceManagementProps> = ({ initialTab }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const { showError, showSuccess } = useToast();
-  const { confirm, dialogProps } = useConfirmDialog();
+  const { dialogProps } = useConfirmDialog();
   const { selectedCompany } = useCompanyContext();
+
+  const isIrishEntity = Boolean(
+    selectedCompany?.country?.code === 'IE' ||
+    selectedCompany?.country?.code === 'IRL' ||
+    selectedCompany?.country_id === 'IE' ||
+    selectedCompany?.country_id === 'IRL' ||
+    selectedCompany?.cro_number ||
+    selectedCompany?.vat_number
+  );
+
+  const determineInitialView = (): ViewType => {
+    if (initialTab) {
+      if (initialTab === 'gst' && isIrishEntity) return 'vat';
+      if (initialTab === 'vat' && !isIrishEntity) return 'gst';
+      return initialTab;
+    }
+    const path = location.pathname;
+    if (path === '/admin/finance/gst' || path === '/admin/gst') {
+      return isIrishEntity ? 'vat' : 'gst';
+    }
+    if (path === '/admin/finance/vat' || path === '/admin/vat') {
+      return isIrishEntity ? 'vat' : 'gst';
+    }
+    return 'dashboard';
+  };
+
   const activeCurrency = getCompanyCurrency(selectedCompany);
   const fmtCurr = (amount: number, currencyCode?: string) => formatCurrency(amount, currencyCode || activeCurrency);
-  const [activeView, setActiveView] = useState<ViewType>('dashboard');
+  const [activeView, setActiveView] = useState<ViewType>(determineInitialView);
   const [loading, setLoading] = useState(true);
   const [periodType, setPeriodType] = useState<PeriodType>('monthly');
-  
-  // For Indian FY: selectedYear represents the starting year of the FY
-  // e.g., selectedYear = 2025 means FY 2025-26 (Apr 2025 - Mar 2026)
-  const getCurrentFinancialYear = () => {
+
+  // Multi-Country Financial Year Helpers:
+  // For Irish entities: Financial year is the calendar year (Jan 1 to Dec 31)
+  // For Indian entities: Financial year starts April 1 and ends March 31 of next year
+  const getCurrentFinancialYear = (isIrish: boolean = isIrishEntity) => {
     const today = new Date();
-    // If month is Jan-Mar, we're in the previous year's FY
+    if (isIrish) {
+      return today.getFullYear();
+    }
     return today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
   };
-  
-  const getCurrentFYQuarter = () => {
+
+  const getCurrentFYQuarter = (isIrish: boolean = isIrishEntity) => {
     const today = new Date();
     const month = today.getMonth(); // 0-11
+    if (isIrish) {
+      // Q1 = Jan-Mar (0-2), Q2 = Apr-Jun (3-5), Q3 = Jul-Sep (6-8), Q4 = Oct-Dec (9-11)
+      return Math.floor(month / 3) + 1;
+    }
     // FY Quarters: Q1 = Apr-Jun (3-5), Q2 = Jul-Sep (6-8), Q3 = Oct-Dec (9-11), Q4 = Jan-Mar (0-2)
     if (month >= 3 && month <= 5) return 1;
     if (month >= 6 && month <= 8) return 2;
     if (month >= 9 && month <= 11) return 3;
     return 4; // Jan-Mar
   };
-  
-  const getCurrentFYMonth = () => {
+
+  const getCurrentFYMonth = (isIrish: boolean = isIrishEntity) => {
     const today = new Date();
     const month = today.getMonth(); // 0-11
+    if (isIrish) {
+      // Calendar Months: 1 = Jan, 12 = Dec
+      return month + 1;
+    }
     // FY Months: 1 = April, 2 = May, ..., 12 = March
     return month >= 3 ? month - 2 : month + 10;
   };
-  
-  const [selectedYear, setSelectedYear] = useState(getCurrentFinancialYear());
-  const [selectedMonth, setSelectedMonth] = useState(getCurrentFYMonth()); // FY month (1=Apr, 12=Mar)
-  const [selectedQuarter, setSelectedQuarter] = useState(getCurrentFYQuarter()); // FY quarter
+
+  const [selectedYear, setSelectedYear] = useState(() => getCurrentFinancialYear(isIrishEntity));
+  const [selectedMonth, setSelectedMonth] = useState(() => getCurrentFYMonth(isIrishEntity));
+  const [selectedQuarter, setSelectedQuarter] = useState(() => getCurrentFYQuarter(isIrishEntity));
+
+  // Sync route and initialTab props
+  useEffect(() => {
+    if (initialTab) {
+      const targetTab = (initialTab === 'gst' && isIrishEntity) ? 'vat' : (initialTab === 'vat' && !isIrishEntity) ? 'gst' : initialTab;
+      setActiveView(targetTab);
+    } else {
+      const path = location.pathname;
+      if (path === '/admin/finance/gst' || path === '/admin/gst') {
+        setActiveView(isIrishEntity ? 'vat' : 'gst');
+      } else if (path === '/admin/finance/vat' || path === '/admin/vat') {
+        setActiveView(isIrishEntity ? 'vat' : 'gst');
+      }
+    }
+  }, [initialTab, location.pathname, isIrishEntity]);
+
+  // Sync FY periods and tax view whenever selectedCompany or isIrishEntity changes
+  useEffect(() => {
+    setSelectedYear(getCurrentFinancialYear(isIrishEntity));
+    setSelectedMonth(getCurrentFYMonth(isIrishEntity));
+    setSelectedQuarter(getCurrentFYQuarter(isIrishEntity));
+    if (activeView === 'gst' && isIrishEntity) {
+      setActiveView('vat');
+      if (location.pathname.includes('/gst')) {
+        navigate('/admin/finance/vat', { replace: true });
+      }
+    } else if (activeView === 'vat' && !isIrishEntity) {
+      setActiveView('gst');
+      if (location.pathname.includes('/vat')) {
+        navigate('/admin/finance/gst', { replace: true });
+      }
+    }
+  }, [selectedCompany?.id, isIrishEntity]);
+
+  const handleTabChange = (tabId: ViewType) => {
+    setActiveView(tabId);
+    setTaxTabRegister('summary');
+    if (tabId === 'gst') {
+      navigate('/admin/finance/gst');
+    } else if (tabId === 'vat') {
+      navigate('/admin/finance/vat');
+    } else {
+      if (location.pathname !== '/admin/finance') {
+        navigate('/admin/finance');
+      }
+    }
+  };
 
   const [summary, setSummary] = useState<FinancialSummary | null>(null);
   const [health, setHealth] = useState<FinancialHealth | null>(null);
   const [incomeTransactions, setIncomeTransactions] = useState<FinancialTransaction[]>([]);
   const [expenseTransactions, setExpenseTransactions] = useState<FinancialTransaction[]>([]);
   const [monthlyTrend, setMonthlyTrend] = useState<{ month: string; income: number; expenses: number; profit: number }[]>([]);
+
+  // Statutory Tax Reporting state (GST for Indian entity, VAT for Irish entity)
+  const [gstData, setGstData] = useState<GSTReportSummary | null>(null);
+  const [vatData, setVatData] = useState<VATReportSummary | null>(null);
+  const [taxTabRegister, setTaxTabRegister] = useState<'summary' | 'intake' | 'outgoing'>('summary');
+  const [taxPdfGenerating, setTaxPdfGenerating] = useState(false);
 
   const [transactionFilters, setTransactionFilters] = useState({
     type: '',
@@ -125,20 +227,20 @@ const FinanceManagement: React.FC = () => {
   const [txPage, setTxPage] = useState(1);
   const TX_PER_PAGE = 20;
 
-  // PDF Report states
-  const [showReportPreview, setShowReportPreview] = useState(false);
+  // PDF Report states & modal preview
   const [pdfGenerating, setPdfGenerating] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewFilename, setPreviewFilename] = useState<string>('');
+  const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [companySettings, setCompanySettings] = useState<CompanySettings | null>(null);
-  const [countries, setCountries] = useState<Country[]>([]);
   const reportRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     loadDashboardData();
-    loadCountries();
     loadCompanySettings();
   }, [selectedYear, selectedMonth, selectedQuarter, periodType, selectedCompany]);
 
-  // Convert FY month (1=Apr, 12=Mar) to calendar month and year
+  // Convert FY month (1=Apr, 12=Mar) to calendar month and year for Indian FY
   const fyMonthToCalendar = (fyMonth: number, fyStartYear: number) => {
     // fyMonth: 1=Apr, 2=May, ..., 9=Dec, 10=Jan, 11=Feb, 12=Mar
     if (fyMonth <= 9) {
@@ -152,35 +254,60 @@ const FinanceManagement: React.FC = () => {
 
   const getDateRange = () => {
     let startDate: string, endDate: string;
-    
-    if (periodType === 'yearly') {
-      // Indian Financial Year: April 1 of selectedYear to March 31 of selectedYear+1
-      startDate = `${selectedYear}-04-01`;
-      endDate = `${selectedYear + 1}-03-31`;
-    } else if (periodType === 'quarterly') {
-      // FY Quarters: Q1=Apr-Jun, Q2=Jul-Sep, Q3=Oct-Dec, Q4=Jan-Mar
-      if (selectedQuarter === 1) {
-        startDate = `${selectedYear}-04-01`;
-        endDate = `${selectedYear}-06-30`;
-      } else if (selectedQuarter === 2) {
-        startDate = `${selectedYear}-07-01`;
-        endDate = `${selectedYear}-09-30`;
-      } else if (selectedQuarter === 3) {
-        startDate = `${selectedYear}-10-01`;
+
+    if (isIrishEntity) {
+      // Irish Accounting Period: Calendar year / quarters / months (Jan 1 to Dec 31)
+      if (periodType === 'yearly') {
+        startDate = `${selectedYear}-01-01`;
         endDate = `${selectedYear}-12-31`;
+      } else if (periodType === 'quarterly') {
+        if (selectedQuarter === 1) {
+          startDate = `${selectedYear}-01-01`;
+          endDate = `${selectedYear}-03-31`;
+        } else if (selectedQuarter === 2) {
+          startDate = `${selectedYear}-04-01`;
+          endDate = `${selectedYear}-06-30`;
+        } else if (selectedQuarter === 3) {
+          startDate = `${selectedYear}-07-01`;
+          endDate = `${selectedYear}-09-30`;
+        } else {
+          startDate = `${selectedYear}-10-01`;
+          endDate = `${selectedYear}-12-31`;
+        }
       } else {
-        // Q4: Jan-Mar of next year
-        startDate = `${selectedYear + 1}-01-01`;
-        endDate = `${selectedYear + 1}-03-31`;
+        startDate = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-01`;
+        const lastDay = new Date(selectedYear, selectedMonth, 0).getDate();
+        endDate = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${lastDay}`;
       }
     } else {
-      // Monthly: Convert FY month to calendar month
-      const { month, year } = fyMonthToCalendar(selectedMonth, selectedYear);
-      startDate = `${year}-${String(month).padStart(2, '0')}-01`;
-      const lastDay = new Date(year, month, 0).getDate();
-      endDate = `${year}-${String(month).padStart(2, '0')}-${lastDay}`;
+      // Indian Financial Year: April 1 of selectedYear to March 31 of selectedYear+1
+      if (periodType === 'yearly') {
+        startDate = `${selectedYear}-04-01`;
+        endDate = `${selectedYear + 1}-03-31`;
+      } else if (periodType === 'quarterly') {
+        if (selectedQuarter === 1) {
+          startDate = `${selectedYear}-04-01`;
+          endDate = `${selectedYear}-06-30`;
+        } else if (selectedQuarter === 2) {
+          startDate = `${selectedYear}-07-01`;
+          endDate = `${selectedYear}-09-30`;
+        } else if (selectedQuarter === 3) {
+          startDate = `${selectedYear}-10-01`;
+          endDate = `${selectedYear}-12-31`;
+        } else {
+          // Q4: Jan-Mar of next year
+          startDate = `${selectedYear + 1}-01-01`;
+          endDate = `${selectedYear + 1}-03-31`;
+        }
+      } else {
+        // Monthly: Convert FY month to calendar month
+        const { month, year } = fyMonthToCalendar(selectedMonth, selectedYear);
+        startDate = `${year}-${String(month).padStart(2, '0')}-01`;
+        const lastDay = new Date(year, month, 0).getDate();
+        endDate = `${year}-${String(month).padStart(2, '0')}-${lastDay}`;
+      }
     }
-    
+
     return { startDate, endDate };
   };
 
@@ -188,8 +315,8 @@ const FinanceManagement: React.FC = () => {
     setLoading(true);
     try {
       const { startDate, endDate } = getDateRange();
-      console.log('📊 Finance Dashboard: Loading data for period', { periodType, startDate, endDate, selectedYear, selectedMonth, selectedQuarter, companyId: selectedCompany?.id });
-      
+      console.log('📊 Finance Dashboard: Loading data for period', { periodType, startDate, endDate, selectedYear, selectedMonth, selectedQuarter, companyId: selectedCompany?.id, isIrishEntity });
+
       const [summaryData, healthData, incomeData, expenseData, trendData] = await Promise.all([
         financeService.getFinancialSummary(startDate, endDate, undefined, selectedCompany?.id),
         financeService.getFinancialHealth(selectedCompany?.id),
@@ -198,7 +325,7 @@ const FinanceManagement: React.FC = () => {
         financeService.getMonthlyTrend(12, selectedCompany?.id)
       ]);
 
-      console.log('📊 Finance Dashboard: Data loaded', { 
+      console.log('📊 Finance Dashboard: Data loaded', {
         periodType,
         companyId: selectedCompany?.id,
         dateRange: { startDate, endDate },
@@ -213,6 +340,23 @@ const FinanceManagement: React.FC = () => {
       setIncomeTransactions(incomeData);
       setExpenseTransactions(expenseData);
       setMonthlyTrend(trendData);
+
+      // Load statutory tax data in parallel
+      if (isIrishEntity) {
+        try {
+          const vatReport = await financeService.getVATReport(startDate, endDate, selectedCompany?.id);
+          setVatData(vatReport);
+        } catch (vatErr) {
+          console.warn('Could not load VAT report data:', vatErr);
+        }
+      } else {
+        try {
+          const gstReport = await financeService.getGSTReport(startDate, endDate, selectedCompany?.id);
+          setGstData(gstReport);
+        } catch (gstErr) {
+          console.warn('Could not load GST report data:', gstErr);
+        }
+      }
     } catch (error) {
       console.error('Error loading dashboard data:', error);
     } finally {
@@ -234,17 +378,65 @@ const FinanceManagement: React.FC = () => {
     }
   };
 
-  const loadCountries = async () => {
-    try {
-      const data = await invoiceService.getCountries();
-      setCountries(data);
-    } catch (error) {
-      console.error('Error loading countries:', error);
+  // Statutory Tax Return PDF Generation (GSTR-3B for India / VAT 3 for Ireland)
+  const handleGenerateTaxPDF = async (action: 'download' | 'preview') => {
+    if (isIrishEntity) {
+      if (!vatData) {
+        showError('VAT return data is not ready. Please refresh.');
+        return;
+      }
+      setTaxPdfGenerating(true);
+      try {
+        const result = await generateVATReportPDF({
+          report: vatData,
+          companySettings: companySettings || vatData.companySettings,
+          action
+        });
+        if (action === 'download') {
+          result.save();
+          showSuccess('Revenue Ireland Form VAT 3 Return PDF downloaded successfully');
+        } else {
+          setPreviewUrl(result.url);
+          setPreviewFilename(result.filename);
+          setShowPreviewModal(true);
+        }
+      } catch (err: any) {
+        console.error('VAT PDF Generation Error:', err);
+        showError(err.message || 'Failed to generate VAT 3 Return PDF');
+      } finally {
+        setTaxPdfGenerating(false);
+      }
+    } else {
+      if (!gstData) {
+        showError('GST return data is not ready. Please refresh.');
+        return;
+      }
+      setTaxPdfGenerating(true);
+      try {
+        const result = await generateGSTReportPDF({
+          report: gstData,
+          companySettings: companySettings || gstData.companySettings,
+          action
+        });
+        if (action === 'download') {
+          result.save();
+          showSuccess('Form GSTR-3B Statutory Tax Return PDF downloaded successfully');
+        } else {
+          setPreviewUrl(result.url);
+          setPreviewFilename(result.filename);
+          setShowPreviewModal(true);
+        }
+      } catch (err: any) {
+        console.error('GST PDF Generation Error:', err);
+        showError(err.message || 'Failed to generate GSTR-3B Return PDF');
+      } finally {
+        setTaxPdfGenerating(false);
+      }
     }
   };
 
-  // PDF Generation functions
-  const generateFinanceReportPDF = async (action: 'download' | 'preview') => {
+  // PDF Generation functions using corporate multi-country generator
+  const handleGenerateFinanceReportPDF = async (action: 'download' | 'preview') => {
     if (!summary || !companySettings) {
       showError('Please ensure data is loaded and company settings are configured.');
       return;
@@ -252,273 +444,28 @@ const FinanceManagement: React.FC = () => {
 
     setPdfGenerating(true);
     try {
-      const pdf = new jsPDF({
-        orientation: 'p',
-        unit: 'mm',
-        format: 'a4'
-      });
-
-      pdf.setFont('helvetica');
-      const dimensions = PDFBrandingUtils.getStandardDimensions();
-      
-      // Apply branding (header/footer images)
-      const { contentStartY, contentEndY } = await PDFBrandingUtils.applyBranding(
-        pdf, 
-        companySettings, 
-        dimensions
-      );
-
-      let currentY = contentStartY + 5;
-      const leftMargin = dimensions.leftMargin;
-      const rightMargin = dimensions.rightMargin;
-      const pageWidth = dimensions.pageWidth;
-      const contentWidth = pageWidth - leftMargin - rightMargin;
-
-      // Helper function to add new page with branding
-      const addNewPage = async () => {
-        pdf.addPage();
-        const branding = await PDFBrandingUtils.applyBranding(pdf, companySettings, dimensions);
-        return branding.contentStartY + 5;
-      };
-
-      // Check if we need a new page
-      const checkPageBreak = async (requiredHeight: number) => {
-        if (currentY + requiredHeight > contentEndY - 10) {
-          currentY = await addNewPage();
-        }
-      };
-
-      // Report Title
-      pdf.setFontSize(18);
-      pdf.setFont('helvetica', 'bold');
-      pdf.setTextColor(0, 0, 0);
-      pdf.text('Financial Report', leftMargin, currentY);
-      currentY += 8;
-
-      // Period
-      pdf.setFontSize(12);
-      pdf.setFont('helvetica', 'normal');
-      pdf.setTextColor(80, 80, 80);
-      pdf.text(`Period: ${getPeriodLabel()}`, leftMargin, currentY);
-      currentY += 5;
-      
       const { startDate, endDate } = getDateRange();
-      pdf.setFontSize(10);
-      pdf.text(`(${new Date(startDate).toLocaleDateString('en-IN')} - ${new Date(endDate).toLocaleDateString('en-IN')})`, leftMargin, currentY);
-      currentY += 5;
-
-      // Generated date
-      pdf.text(`Generated: ${new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`, leftMargin, currentY);
-      currentY += 12;
-
-      // Company Info
-      pdf.setFontSize(10);
-      pdf.setFont('helvetica', 'bold');
-      pdf.text(companySettings.company_name, leftMargin, currentY);
-      currentY += 4;
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(9);
-      if (companySettings.gstin) {
-        pdf.text(`GSTIN: ${companySettings.gstin}`, leftMargin, currentY);
-        currentY += 4;
-      }
-      currentY += 8;
-
-      // Draw section header
-      const drawSectionHeader = (title: string) => {
-        pdf.setFillColor(37, 99, 235);
-        pdf.rect(leftMargin, currentY, contentWidth, 8, 'F');
-        pdf.setTextColor(255, 255, 255);
-        pdf.setFontSize(11);
-        pdf.setFont('helvetica', 'bold');
-        pdf.text(title, leftMargin + 5, currentY + 5.5);
-        pdf.setTextColor(0, 0, 0);
-        currentY += 12;
-      };
-
-      // Draw table row
-      const drawTableRow = (label: string, value: string, isTotal: boolean = false, isProfit: boolean = false) => {
-        if (isTotal) {
-          pdf.setFillColor(240, 240, 240);
-          pdf.rect(leftMargin, currentY - 3, contentWidth, 7, 'F');
-          pdf.setFont('helvetica', 'bold');
-        } else {
-          pdf.setFont('helvetica', 'normal');
-        }
-        
-        pdf.setFontSize(10);
-        if (isProfit) {
-          const numValue = parseFloat(value.replace(/[^0-9.-]/g, ''));
-          pdf.setTextColor(numValue >= 0 ? 22 : 220, numValue >= 0 ? 163 : 38, numValue >= 0 ? 74 : 38);
-        } else {
-          pdf.setTextColor(0, 0, 0);
-        }
-        
-        pdf.text(label, leftMargin + 8, currentY);
-        pdf.text(value, pageWidth - rightMargin - 8, currentY, { align: 'right' });
-        currentY += 6;
-      };
-
-      // ==================== PROFIT & LOSS STATEMENT ====================
-      await checkPageBreak(80);
-      drawSectionHeader('PROFIT & LOSS STATEMENT');
-
-      // Income Section
-      pdf.setFontSize(10);
-      pdf.setFont('helvetica', 'bold');
-      pdf.setTextColor(22, 163, 74);
-      pdf.text('INCOME', leftMargin + 5, currentY);
-      currentY += 6;
-      pdf.setTextColor(0, 0, 0);
-
-      summary.income.breakdown.forEach(({ label, amount }) => {
-        drawTableRow(label, fmtCurr(amount));
+      const result = await generateFinanceReportPDF({
+        summary,
+        health,
+        incomeTransactions,
+        expenseTransactions,
+        companySettings,
+        periodLabel: getPeriodLabel(),
+        startDate,
+        endDate,
+        isIrish: isIrishEntity,
+        currency: activeCurrency,
+        action
       });
-      pdf.setDrawColor(200, 200, 200);
-      pdf.line(leftMargin, currentY - 2, pageWidth - rightMargin, currentY - 2);
-      drawTableRow('Total Income', fmtCurr(summary.income.total), true);
-      currentY += 6;
 
-      // Capital Section (separate from income)
-      if (summary.capital.total > 0) {
-        pdf.setFontSize(10);
-        pdf.setFont('helvetica', 'bold');
-        pdf.setTextColor(29, 78, 216);
-        pdf.text('CAPITAL', leftMargin + 5, currentY);
-        currentY += 6;
-        pdf.setTextColor(0, 0, 0);
-
-        summary.capital.breakdown.forEach(({ label, amount }) => {
-          drawTableRow(label, fmtCurr(amount));
-        });
-        pdf.setDrawColor(200, 200, 200);
-        pdf.line(leftMargin, currentY - 2, pageWidth - rightMargin, currentY - 2);
-        drawTableRow('Total Capital', fmtCurr(summary.capital.total), true);
-        currentY += 6;
-      }
-
-      // Expenses Section
-      pdf.setFontSize(10);
-      pdf.setFont('helvetica', 'bold');
-      pdf.setTextColor(220, 38, 38);
-      pdf.text('EXPENSES', leftMargin + 5, currentY);
-      currentY += 6;
-      pdf.setTextColor(0, 0, 0);
-
-      summary.expenses.breakdown.forEach(({ label, amount }) => {
-        drawTableRow(label, fmtCurr(amount));
-      });
-      pdf.line(leftMargin, currentY - 2, pageWidth - rightMargin, currentY - 2);
-      drawTableRow('Total Expenses', fmtCurr(summary.expenses.total), true);
-      currentY += 8;
-
-      // Net Profit
-      pdf.setDrawColor(0, 0, 0);
-      pdf.setLineWidth(0.5);
-      pdf.line(leftMargin, currentY - 2, pageWidth - rightMargin, currentY - 2);
-      pdf.line(leftMargin, currentY, pageWidth - rightMargin, currentY);
-      currentY += 4;
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(12);
-      drawTableRow('NET PROFIT / (LOSS)', fmtCurr(summary.netProfit), true, true);
-      pdf.setLineWidth(0.2);
-      currentY += 10;
-
-      // ==================== KEY METRICS ====================
-      await checkPageBreak(50);
-      drawSectionHeader('KEY FINANCIAL METRICS');
-
-      const metrics = [
-        { label: 'Gross Profit Margin', value: `${summary.profitMargin.toFixed(1)}%` },
-        { label: 'Operating Expenses Ratio', value: `${summary.income.total > 0 ? ((summary.expenses.total / summary.income.total) * 100).toFixed(1) : 0}%` },
-        { label: 'YTD Profit', value: fmtCurr(health?.yearToDateProfit || 0) },
-        { label: 'Average Monthly Revenue', value: fmtCurr(health?.averageMonthlyRevenue || 0) },
-        { label: 'Average Monthly Expense', value: fmtCurr(health?.averageMonthlyExpense || 0) },
-        { label: 'Month-over-Month Growth', value: `${(health?.monthOverMonthGrowth || 0).toFixed(1)}%` }
-      ];
-
-      metrics.forEach(metric => {
-        drawTableRow(metric.label, metric.value);
-      });
-      currentY += 10;
-
-      // ==================== INCOME TRANSACTIONS ====================
-      if (incomeTransactions.length > 0) {
-        await checkPageBreak(40);
-        drawSectionHeader('INCOME TRANSACTIONS');
-
-        // Table header
-        pdf.setFillColor(245, 245, 245);
-        pdf.rect(leftMargin, currentY - 3, contentWidth, 7, 'F');
-        pdf.setFontSize(9);
-        pdf.setFont('helvetica', 'bold');
-        pdf.text('Date', leftMargin + 5, currentY);
-        pdf.text('Reference', leftMargin + 32, currentY);
-        pdf.text('Description', leftMargin + 72, currentY);
-        pdf.text('Amount', pageWidth - rightMargin - 8, currentY, { align: 'right' });
-        currentY += 7;
-
-        pdf.setFont('helvetica', 'normal');
-        for (const txn of incomeTransactions) {
-          await checkPageBreak(7);
-          pdf.setFontSize(8);
-          pdf.text(new Date(txn.transaction_date).toLocaleDateString('en-IN'), leftMargin + 5, currentY);
-          pdf.text(txn.reference_number.substring(0, 25), leftMargin + 32, currentY);
-          pdf.text(txn.description.substring(0, 40), leftMargin + 72, currentY);
-          pdf.text(fmtCurr(txn.net_amount, txn.currency), pageWidth - rightMargin - 8, currentY, { align: 'right' });
-          currentY += 5;
-        }
-        currentY += 8;
-      }
-
-      // ==================== EXPENSE TRANSACTIONS ====================
-      if (expenseTransactions.length > 0) {
-        await checkPageBreak(40);
-        drawSectionHeader('EXPENSE TRANSACTIONS');
-
-        // Table header
-        pdf.setFillColor(245, 245, 245);
-        pdf.rect(leftMargin, currentY - 3, contentWidth, 7, 'F');
-        pdf.setFontSize(9);
-        pdf.setFont('helvetica', 'bold');
-        pdf.text('Date', leftMargin + 5, currentY);
-        pdf.text('Reference', leftMargin + 32, currentY);
-        pdf.text('Description', leftMargin + 72, currentY);
-        pdf.text('Amount', pageWidth - rightMargin - 8, currentY, { align: 'right' });
-        currentY += 7;
-
-        pdf.setFont('helvetica', 'normal');
-        for (const txn of expenseTransactions) {
-          await checkPageBreak(7);
-          pdf.setFontSize(8);
-          pdf.text(new Date(txn.transaction_date).toLocaleDateString('en-IN'), leftMargin + 5, currentY);
-          pdf.text(txn.reference_number.substring(0, 25), leftMargin + 32, currentY);
-          pdf.text(txn.description.substring(0, 40), leftMargin + 72, currentY);
-          pdf.text(fmtCurr(txn.net_amount, txn.currency), pageWidth - rightMargin - 8, currentY, { align: 'right' });
-          currentY += 5;
-        }
-        currentY += 8;
-      }
-
-      // ==================== FOOTER NOTE ====================
-      await checkPageBreak(20);
-      currentY += 5;
-      pdf.setFontSize(8);
-      pdf.setTextColor(128, 128, 128);
-      pdf.text('This is a computer-generated report and does not require a signature.', leftMargin, currentY);
-      currentY += 4;
-      pdf.text(`Report generated by ${companySettings.company_name} Finance Management System`, leftMargin, currentY);
-
-      // Action: Download or Preview
       if (action === 'download') {
-        pdf.save(`Financial_Report_${getPeriodLabel().replace(/\s+/g, '_')}.pdf`);
+        showSuccess('Financial Report PDF downloaded successfully');
       } else {
-        // Open in new window for preview
-        const pdfBlob = pdf.output('blob');
-        const pdfUrl = URL.createObjectURL(pdfBlob);
-        window.open(pdfUrl, '_blank');
+        setPreviewUrl(result.url);
+        setPreviewFilename(result.filename);
+        setShowPreviewModal(true);
       }
-
     } catch (error) {
       console.error('Error generating PDF:', error);
       showError('Failed to generate PDF report');
@@ -617,17 +564,31 @@ const FinanceManagement: React.FC = () => {
   const txTotalPages = Math.max(1, Math.ceil(filteredTransactions.length / TX_PER_PAGE));
   const paginatedTransactions = filteredTransactions.slice((txPage - 1) * TX_PER_PAGE, txPage * TX_PER_PAGE);
 
-  // FY month names for display
+  // Month names for display
+  const calendarMonthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const fyMonthNames = ['April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December', 'January', 'February', 'March'];
 
   const getPeriodLabel = () => {
+    if (isIrishEntity) {
+      if (periodType === 'yearly') {
+        return `FY ${selectedYear} (Jan - Dec)`;
+      }
+      if (periodType === 'quarterly') {
+        const qNames = ['Jan - Mar', 'Apr - Jun', 'Jul - Sep', 'Oct - Dec'];
+        return `Q${selectedQuarter} ${selectedYear} (${qNames[selectedQuarter - 1]})`;
+      }
+      return `${calendarMonthNames[selectedMonth - 1]} ${selectedYear}`;
+    }
+
+    // Indian Financial Year
     if (periodType === 'yearly') {
       // Format: FY 2025-26
       return `FY ${selectedYear}-${String(selectedYear + 1).slice(-2)}`;
     }
     if (periodType === 'quarterly') {
+      const qNames = ['Apr - Jun', 'Jul - Sep', 'Oct - Dec', 'Jan - Mar'];
       // Format: Q1 FY 2025-26
-      return `Q${selectedQuarter} FY ${selectedYear}-${String(selectedYear + 1).slice(-2)}`;
+      return `Q${selectedQuarter} FY ${selectedYear}-${String(selectedYear + 1).slice(-2)} (${qNames[selectedQuarter - 1]})`;
     }
     // Monthly: Show month name and appropriate year
     const { year } = fyMonthToCalendar(selectedMonth, selectedYear);
@@ -654,10 +615,9 @@ const FinanceManagement: React.FC = () => {
         }
       }
     } else {
-      // Monthly navigation in FY context (1=Apr to 12=Mar)
+      // Monthly navigation (1 to 12)
       if (direction === 'prev') {
         if (selectedMonth === 1) {
-          // Going from April to previous FY's March
           setSelectedMonth(12);
           setSelectedYear(prev => prev - 1);
         } else {
@@ -665,7 +625,6 @@ const FinanceManagement: React.FC = () => {
         }
       } else {
         if (selectedMonth === 12) {
-          // Going from March to next FY's April
           setSelectedMonth(1);
           setSelectedYear(prev => prev + 1);
         } else {
@@ -764,15 +723,18 @@ const FinanceManagement: React.FC = () => {
         <div className="border-b border-gray-200">
           <nav className="flex -mb-px overflow-x-auto">
             {[
-              { id: 'dashboard', label: 'Dashboard', icon: PieChart },
-              { id: 'transactions', label: 'All Transactions', icon: FileText },
-              { id: 'reports', label: 'Reports', icon: BarChart3 }
+              { id: 'dashboard' as ViewType, label: 'Dashboard', icon: PieChart },
+              { id: 'transactions' as ViewType, label: 'All Transactions', icon: FileText },
+              { id: 'reports' as ViewType, label: isIrishEntity ? 'P&L Reports (Irish Law)' : 'P&L Reports (Indian Law)', icon: BarChart3 },
+              ...(isIrishEntity
+                ? [{ id: 'vat' as ViewType, label: 'VAT Reporting (VAT 3)', icon: Landmark }]
+                : [{ id: 'gst' as ViewType, label: 'GST Reporting (GSTR-3B)', icon: Landmark }])
             ].map((tab) => {
               const Icon = tab.icon;
               return (
                 <button
                   key={tab.id}
-                  onClick={() => setActiveView(tab.id as ViewType)}
+                  onClick={() => handleTabChange(tab.id)}
                   className={`flex items-center gap-2 px-6 py-4 text-sm font-medium border-b-2 whitespace-nowrap transition-colors ${
                     activeView === tab.id
                       ? 'border-green-600 text-green-600'
@@ -838,15 +800,32 @@ const FinanceManagement: React.FC = () => {
                   </div>
 
                   {/* Period Summary Cards */}
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
                     <div className="bg-white border border-gray-200 rounded-xl p-4">
                       <div className="flex items-center gap-3">
                         <div className="p-2 bg-green-100 rounded-lg">
                           <ArrowUpRight className="w-5 h-5 text-green-600" />
                         </div>
                         <div>
-                          <p className="text-sm text-gray-600">Period Income</p>
+                          <p className="text-xs text-gray-600 font-medium">Period Income (Net)</p>
                           <p className="text-xl font-bold text-green-600">{fmtCurr(summary.income.total)}</p>
+                          <p className="text-[11px] text-gray-400 mt-0.5">
+                            Gross: {fmtCurr(summary.income.gross || summary.income.total)}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="bg-white border border-gray-200 rounded-xl p-4">
+                      <div className="flex items-center gap-3">
+                        <div className="p-2 bg-amber-100 rounded-lg">
+                          <Landmark className="w-5 h-5 text-amber-600" />
+                        </div>
+                        <div>
+                          <p className="text-xs text-gray-600 font-medium">Tax Collected ({isIrishEntity ? 'VAT' : 'GST'})</p>
+                          <p className="text-xl font-bold text-amber-600">{fmtCurr(summary.income.tax || 0)}</p>
+                          <p className="text-[11px] text-gray-400 mt-0.5">
+                            Net Due: {fmtCurr(summary.taxLiability?.netTaxPayable || summary.income.tax || 0)}
+                          </p>
                         </div>
                       </div>
                     </div>
@@ -856,8 +835,11 @@ const FinanceManagement: React.FC = () => {
                           <ArrowDownRight className="w-5 h-5 text-red-600" />
                         </div>
                         <div>
-                          <p className="text-sm text-gray-600">Period Expenses</p>
+                          <p className="text-xs text-gray-600 font-medium">Period Expenses</p>
                           <p className="text-xl font-bold text-red-600">{fmtCurr(summary.expenses.total)}</p>
+                          <p className="text-[11px] text-gray-400 mt-0.5">
+                            Tax/ITC: {fmtCurr(summary.expenses.tax || 0)}
+                          </p>
                         </div>
                       </div>
                     </div>
@@ -867,9 +849,12 @@ const FinanceManagement: React.FC = () => {
                           <Wallet className="w-5 h-5 text-blue-600" />
                         </div>
                         <div>
-                          <p className="text-sm text-gray-600">Net Profit</p>
+                          <p className="text-xs text-gray-600 font-medium">Net Profit (P&L)</p>
                           <p className={`text-xl font-bold ${summary.netProfit >= 0 ? 'text-green-600' : 'text-red-600'}`}>
                             {fmtCurr(summary.netProfit)}
+                          </p>
+                          <p className="text-[11px] text-gray-400 mt-0.5">
+                            Margin: {summary.profitMargin.toFixed(1)}%
                           </p>
                         </div>
                       </div>
@@ -880,9 +865,12 @@ const FinanceManagement: React.FC = () => {
                           <TrendingUp className="w-5 h-5 text-purple-600" />
                         </div>
                         <div>
-                          <p className="text-sm text-gray-600">MoM Growth</p>
+                          <p className="text-xs text-gray-600 font-medium">MoM Growth</p>
                           <p className={`text-xl font-bold ${health.monthOverMonthGrowth >= 0 ? 'text-green-600' : 'text-red-600'}`}>
                             {health.monthOverMonthGrowth >= 0 ? '+' : ''}{health.monthOverMonthGrowth.toFixed(1)}%
+                          </p>
+                          <p className="text-[11px] text-gray-400 mt-0.5">
+                            Health: {getHealthScore(health)}/100
                           </p>
                         </div>
                       </div>
@@ -903,24 +891,36 @@ const FinanceManagement: React.FC = () => {
                           if (breakdown.length === 0) {
                             return <p className="text-sm text-gray-400 italic">No income recorded for this period.</p>;
                           }
-                          return breakdown.map(({ label, amount }, i) => (
-                            <div key={label} className="flex items-center justify-between">
-                              <div className="flex items-center gap-2">
-                                <span className={`p-1.5 rounded ${breakdownColors[i % breakdownColors.length].split(' ')[0]}`}>
-                                  <TrendingUp className={`w-4 h-4 ${breakdownColors[i % breakdownColors.length].split(' ')[1]}`} />
-                                </span>
-                                <span className="text-sm">{label}</span>
+                          return (
+                            <>
+                              {breakdown.map(({ label, amount }, i) => (
+                                <div key={label} className="flex items-center justify-between">
+                                  <div className="flex items-center gap-2">
+                                    <span className={`p-1.5 rounded ${breakdownColors[i % breakdownColors.length].split(' ')[0]}`}>
+                                      <TrendingUp className={`w-4 h-4 ${breakdownColors[i % breakdownColors.length].split(' ')[1]}`} />
+                                    </span>
+                                    <span className="text-sm">{label} (Net)</span>
+                                  </div>
+                                  <span className="font-medium">{fmtCurr(amount)}</span>
+                                </div>
+                              ))}
+                              {summary.income.tax !== undefined && summary.income.tax > 0 && (
+                                <div className="flex items-center justify-between text-amber-700 bg-amber-50 px-2 py-1.5 rounded">
+                                  <span className="text-sm font-medium">Tax Collected ({isIrishEntity ? 'VAT' : 'GST'})</span>
+                                  <span className="font-semibold">{fmtCurr(summary.income.tax)}</span>
+                                </div>
+                              )}
+                              <div className="flex justify-between font-medium text-green-600 pt-2 border-t border-gray-200">
+                                <span>Total Net Revenue</span>
+                                <span>{fmtCurr(summary.income.total)}</span>
                               </div>
-                              <span className="font-medium">{fmtCurr(amount)}</span>
-                            </div>
-                          ));
+                              <div className="flex justify-between text-xs text-gray-500 pt-1">
+                                <span>Gross Operating Inflow</span>
+                                <span>{fmtCurr(summary.income.gross || (summary.income.total + (summary.income.tax || 0)))}</span>
+                              </div>
+                            </>
+                          );
                         })()}
-                        {summary.income.total > 0 && (
-                          <div className="flex justify-between font-medium text-green-600 pt-2 border-t border-gray-200">
-                            <span>Total Income</span>
-                            <span>{fmtCurr(summary.income.total)}</span>
-                          </div>
-                        )}
                       </div>
                     </div>
 
@@ -936,7 +936,7 @@ const FinanceManagement: React.FC = () => {
                           if (capitalData.length === 0) {
                             return <p className="text-sm text-gray-400 italic">No capital recorded for this period.</p>;
                           }
-                          return capitalData.map(({ label, amount }, i) => (
+                          return capitalData.map(({ label, amount }) => (
                             <div key={label} className="flex items-center justify-between">
                               <div className="flex items-center gap-2">
                                 <span className={`p-1.5 rounded bg-blue-100`}>
@@ -1089,13 +1089,15 @@ const FinanceManagement: React.FC = () => {
                           <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Description</th>
                           <th className="text-center py-3 px-4 text-sm font-medium text-gray-600">Type</th>
                           <th className="text-center py-3 px-4 text-sm font-medium text-gray-600">Source</th>
-                          <th className="text-right py-3 px-4 text-sm font-medium text-gray-600">Amount</th>
+                          <th className="text-right py-3 px-4 text-sm font-medium text-gray-600">Net Amount</th>
+                          <th className="text-right py-3 px-4 text-sm font-medium text-gray-600">Tax</th>
+                          <th className="text-right py-3 px-4 text-sm font-medium text-gray-600">Gross Total</th>
                         </tr>
                       </thead>
                       <tbody>
                         {paginatedTransactions.length === 0 ? (
                           <tr>
-                            <td colSpan={6} className="text-center py-12 text-gray-500">
+                            <td colSpan={8} className="text-center py-12 text-gray-500">
                               No transactions found
                             </td>
                           </tr>
@@ -1126,6 +1128,12 @@ const FinanceManagement: React.FC = () => {
                                 transaction.transactionType === 'income' ? 'text-green-600' : 'text-red-600'
                               }`}>
                                 {transaction.transactionType === 'income' ? '+' : '-'}{fmtCurr(transaction.net_amount, transaction.currency)}
+                              </td>
+                              <td className="py-3 px-4 text-right text-sm text-gray-600">
+                                {transaction.tax_amount > 0 ? fmtCurr(transaction.tax_amount, transaction.currency) : '-'}
+                              </td>
+                              <td className="py-3 px-4 text-right text-sm font-semibold text-gray-900">
+                                {fmtCurr(transaction.gross_amount, transaction.currency)}
                               </td>
                             </tr>
                           ))
@@ -1171,21 +1179,36 @@ const FinanceManagement: React.FC = () => {
               {activeView === 'reports' && summary && health && (
                 <div className="space-y-6">
                   {/* Report Actions */}
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-xl font-semibold text-gray-900">Financial Reports</h2>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className={`px-2.5 py-0.5 text-xs font-semibold rounded-full ${
+                          isIrishEntity ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'
+                        }`}>
+                          {isIrishEntity ? 'Irish Financial Law (Companies Act 2014 & FRS 102)' : 'Indian Financial Law (Companies Act 2013 & Ind AS)'}
+                        </span>
+                        <span className="text-xs text-gray-500 font-medium">
+                          Currency: {activeCurrency} ({isIrishEntity ? 'EUR / €' : 'INR / ₹'})
+                        </span>
+                      </div>
+                      <h2 className="text-xl font-semibold text-gray-900">
+                        {isIrishEntity ? 'Profit & Loss Account' : 'Statement of Profit and Loss'}
+                      </h2>
+                    </div>
+
                     <div className="flex items-center gap-3">
                       <button
-                        onClick={() => generateFinanceReportPDF('preview')}
+                        onClick={() => handleGenerateFinanceReportPDF('preview')}
                         disabled={pdfGenerating || !companySettings}
-                        className="flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                       >
-                        <Eye className="w-5 h-5" />
+                        <Eye className="w-5 h-5 text-gray-600" />
                         {pdfGenerating ? 'Generating...' : 'Preview PDF'}
                       </button>
                       <button
-                        onClick={() => generateFinanceReportPDF('download')}
+                        onClick={() => handleGenerateFinanceReportPDF('download')}
                         disabled={pdfGenerating || !companySettings}
-                        className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm"
                       >
                         <Download className="w-5 h-5" />
                         {pdfGenerating ? 'Generating...' : 'Download PDF'}
@@ -1203,50 +1226,94 @@ const FinanceManagement: React.FC = () => {
                     </div>
                   )}
 
-                  {/* Profit & Loss Statement */}
-                  <div className="bg-white border border-gray-200 rounded-xl p-6" ref={reportRef}>
-                    <h3 className="text-lg font-semibold text-gray-900 mb-4">
-                      Profit & Loss Statement - {getPeriodLabel()}
-                    </h3>
-                    <div className="space-y-4">
+                  {/* Profit & Loss Statement Card */}
+                  <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm" ref={reportRef}>
+                    {/* Header info */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-gray-200 mb-6 gap-2">
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900">
+                          {isIrishEntity ? 'Profit and Loss Account' : 'Statement of Profit and Loss'} — {getPeriodLabel()}
+                        </h3>
+                        <p className="text-xs text-gray-500 mt-0.5">
+                          Period: {formatDate(getDateRange().startDate, isIrishEntity)} to {formatDate(getDateRange().endDate, isIrishEntity)} | Standard: {isIrishEntity ? 'Companies Act 2014 & FRS 102' : 'Schedule III, Companies Act 2013 & Ind AS'}
+                        </p>
+                      </div>
+                      <div className="text-left sm:text-right text-xs text-gray-600 space-y-0.5">
+                        <p className="font-semibold text-gray-900">{companySettings?.company_name}</p>
+                        {isIrishEntity ? (
+                          <>
+                            <p>CRO Number: <span className="font-medium text-gray-800">{companySettings?.cro_number || 'N/A'}</span></p>
+                            <p>VAT Number: <span className="font-medium text-gray-800">{companySettings?.vat_number || 'N/A'}</span></p>
+                          </>
+                        ) : (
+                          <>
+                            <p>CIN: <span className="font-medium text-gray-800">{companySettings?.cin || 'N/A'}</span></p>
+                            <p>GSTIN: <span className="font-medium text-gray-800">{companySettings?.gstin || 'N/A'}</span></p>
+                            {companySettings?.pan && <p>PAN: <span className="font-medium text-gray-800">{companySettings.pan}</span></p>}
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="space-y-5">
                       {/* Income Section */}
                       <div>
-                        <h4 className="text-sm font-semibold text-gray-700 mb-2">INCOME</h4>
-                        <div className="space-y-2 pl-4">
+                        <div className="flex items-center justify-between pb-1.5 mb-2 border-b border-gray-100">
+                          <h4 className="text-xs font-bold tracking-wider text-gray-700 uppercase">
+                            {isIrishEntity ? '1. TURNOVER & OPERATING INCOME' : 'I. REVENUE FROM OPERATIONS & OTHER INCOME'}
+                          </h4>
+                          <span className="text-xs text-gray-400 font-medium">Net Amount</span>
+                        </div>
+                        <div className="space-y-2 pl-2">
                           {summary.income.breakdown.length > 0 ? (
                             summary.income.breakdown.map(({ label, amount }) => (
-                              <div key={label} className="flex justify-between text-sm">
-                                <span>{label}</span>
-                                <span>{fmtCurr(amount)}</span>
+                              <div key={label} className="flex justify-between text-sm py-0.5 hover:bg-gray-50 rounded px-2">
+                                <span className="text-gray-700">{label}</span>
+                                <span className="font-medium text-gray-900">{fmtCurr(amount)}</span>
                               </div>
                             ))
                           ) : (
-                            <div className="flex justify-between text-sm text-gray-400">
-                              <span>No income recorded</span>
+                            <div className="flex justify-between text-sm text-gray-400 py-0.5 px-2">
+                              <span>No turnover recorded</span>
                               <span>{fmtCurr(0)}</span>
                             </div>
                           )}
                         </div>
-                        <div className="flex justify-between font-medium text-green-600 mt-2 pt-2 border-t border-gray-200">
-                          <span>Total Income</span>
+                        <div className="flex justify-between font-semibold text-green-700 mt-2 pt-2 border-t border-gray-200 px-2 bg-green-50/50 rounded">
+                          <span>{isIrishEntity ? 'Total Turnover & Operating Income (Net)' : 'Total Revenue (I) — Net of Tax'}</span>
                           <span>{fmtCurr(summary.income.total)}</span>
+                        </div>
+                        {summary.income.tax !== undefined && summary.income.tax > 0 && (
+                          <div className="flex justify-between text-xs text-amber-700 pt-1.5 px-2">
+                            <span>Statutory Tax Collected ({isIrishEntity ? 'VAT Output Tax' : 'GST Output Liability'})</span>
+                            <span className="font-medium">{fmtCurr(summary.income.tax)}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between text-xs text-gray-500 pt-1 px-2">
+                          <span>Gross Operating Inflow (Cash Received)</span>
+                          <span className="font-medium">{fmtCurr(summary.income.gross || summary.income.total)}</span>
                         </div>
                       </div>
 
                       {/* Capital Section */}
                       {summary.capital.total > 0 && (
                         <div>
-                          <h4 className="text-sm font-semibold text-gray-700 mb-2">CAPITAL</h4>
-                          <div className="space-y-2 pl-4">
+                          <div className="flex items-center justify-between pb-1.5 mb-2 border-b border-gray-100">
+                            <h4 className="text-xs font-bold tracking-wider text-gray-700 uppercase">
+                              {isIrishEntity ? '2. CAPITAL INJECTIONS & EQUITY RESERVE' : 'CAPITAL RECEIPTS & EQUITY CONTRIBUTION'}
+                            </h4>
+                            <span className="text-xs text-gray-400 font-medium">Equity Addition</span>
+                          </div>
+                          <div className="space-y-2 pl-2">
                             {summary.capital.breakdown.map(({ label, amount }) => (
-                              <div key={label} className="flex justify-between text-sm">
-                                <span>{label}</span>
-                                <span>{fmtCurr(amount)}</span>
+                              <div key={label} className="flex justify-between text-sm py-0.5 hover:bg-gray-50 rounded px-2">
+                                <span className="text-gray-700">{label}</span>
+                                <span className="font-medium text-gray-900">{fmtCurr(amount)}</span>
                               </div>
                             ))}
                           </div>
-                          <div className="flex justify-between font-medium text-blue-600 mt-2 pt-2 border-t border-gray-200">
-                            <span>Total Capital</span>
+                          <div className="flex justify-between font-semibold text-blue-700 mt-2 pt-2 border-t border-gray-200 px-2 bg-blue-50/50 rounded">
+                            <span>{isIrishEntity ? 'Total Capital Injections' : 'Total Capital Receipts'}</span>
                             <span>{fmtCurr(summary.capital.total)}</span>
                           </div>
                         </div>
@@ -1254,58 +1321,1217 @@ const FinanceManagement: React.FC = () => {
 
                       {/* Expenses Section */}
                       <div>
-                        <h4 className="text-sm font-semibold text-gray-700 mb-2">EXPENSES</h4>
-                        <div className="space-y-2 pl-4">
+                        <div className="flex items-center justify-between pb-1.5 mb-2 border-b border-gray-100">
+                          <h4 className="text-xs font-bold tracking-wider text-gray-700 uppercase">
+                            {isIrishEntity ? '3. EXPENDITURE & OPERATING CHARGES' : 'II. EXPENSES & OPERATIONAL OUTFLOWS'}
+                          </h4>
+                          <span className="text-xs text-gray-400 font-medium">Expenditure</span>
+                        </div>
+                        <div className="space-y-2 pl-2">
                           {summary.expenses.breakdown.length > 0 ? (
                             summary.expenses.breakdown.map(({ label, amount }) => (
-                              <div key={label} className="flex justify-between text-sm">
-                                <span>{label}</span>
-                                <span>{fmtCurr(amount)}</span>
+                              <div key={label} className="flex justify-between text-sm py-0.5 hover:bg-gray-50 rounded px-2">
+                                <span className="text-gray-700">{label}</span>
+                                <span className="font-medium text-gray-900">{fmtCurr(amount)}</span>
                               </div>
                             ))
                           ) : (
-                            <div className="flex justify-between text-sm text-gray-400">
+                            <div className="flex justify-between text-sm text-gray-400 py-0.5 px-2">
                               <span>No expenses recorded</span>
                               <span>{fmtCurr(0)}</span>
                             </div>
                           )}
                         </div>
-                        <div className="flex justify-between font-medium text-red-600 mt-2 pt-2 border-t border-gray-200">
-                          <span>Total Expenses</span>
+                        <div className="flex justify-between font-semibold text-red-700 mt-2 pt-2 border-t border-gray-200 px-2 bg-red-50/50 rounded">
+                          <span>{isIrishEntity ? 'Total Operating Charges' : 'Total Expenses (II)'}</span>
                           <span>{fmtCurr(summary.expenses.total)}</span>
                         </div>
                       </div>
 
                       {/* Net Profit */}
-                      <div className="flex justify-between text-lg font-bold pt-4 border-t-2 border-gray-300">
-                        <span>Net Profit / (Loss)</span>
+                      <div className="flex justify-between items-center text-lg font-bold pt-4 pb-1 border-t-2 border-b-2 border-gray-900 px-2">
+                        <span>{isIrishEntity ? 'Profit / (Loss) on Ordinary Activities Before Taxation' : 'III. Profit / (Loss) Before Tax (I - II)'}</span>
                         <span className={summary.netProfit >= 0 ? 'text-green-600' : 'text-red-600'}>
                           {fmtCurr(summary.netProfit)}
                         </span>
+                      </div>
+
+                      {/* Statutory Declaration Disclaimer Footnote */}
+                      <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 text-xs text-gray-600 flex items-start gap-2.5 mt-4">
+                        <ShieldCheck className="w-4 h-4 text-gray-500 mt-0.5 flex-shrink-0" />
+                        <div>
+                          <p className="font-semibold text-gray-800">
+                            {isIrishEntity ? 'Irish Statutory Compliance (Companies Act 2014 & FRS 102)' : 'Indian Statutory Compliance (Schedule III, Companies Act, 2013)'}
+                          </p>
+                          <p className="mt-0.5 text-gray-500">
+                            {isIrishEntity
+                              ? `Management accounts prepared in accordance with the Companies Act 2014. CRO Registration No: ${companySettings?.cro_number || 'N/A'}, VAT No: ${companySettings?.vat_number || 'N/A'}. This is a computer-generated statutory record.`
+                              : `Statement of Profit & Loss prepared in accordance with Schedule III of the Companies Act, 2013 and applicable Ind AS. CIN: ${companySettings?.cin || 'N/A'}, GSTIN: ${companySettings?.gstin || 'N/A'}. This is a computer-generated statutory record.`}
+                          </p>
+                        </div>
                       </div>
                     </div>
                   </div>
 
                   {/* Key Metrics */}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="bg-white border border-gray-200 rounded-xl p-4">
+                    <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm">
                       <h4 className="text-sm font-medium text-gray-600 mb-2">Gross Profit Margin</h4>
                       <p className="text-2xl font-bold text-gray-900">
                         {summary.profitMargin.toFixed(1)}%
                       </p>
                     </div>
-                    <div className="bg-white border border-gray-200 rounded-xl p-4">
-                      <h4 className="text-sm font-medium text-gray-600 mb-2">Operating Expenses Ratio</h4>
+                    <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm">
+                      <h4 className="text-sm font-medium text-gray-600 mb-2">
+                        {isIrishEntity ? 'Operating Cost Ratio' : 'Operating Expenses Ratio'}
+                      </h4>
                       <p className="text-2xl font-bold text-gray-900">
                         {summary.income.total > 0 
                           ? ((summary.expenses.total / summary.income.total) * 100).toFixed(1)
                           : 0}%
                       </p>
                     </div>
-                    <div className="bg-white border border-gray-200 rounded-xl p-4">
-                      <h4 className="text-sm font-medium text-gray-600 mb-2">YTD Profit</h4>
+                    <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm">
+                      <h4 className="text-sm font-medium text-gray-600 mb-2">
+                        {isIrishEntity ? 'YTD Retained Profit' : 'YTD Profit'}
+                      </h4>
                       <p className={`text-2xl font-bold ${health.yearToDateProfit >= 0 ? 'text-green-600' : 'text-red-600'}`}>
                         {fmtCurr(health.yearToDateProfit)}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ==================== STATUTORY GST REPORTING VIEW (INDIAN LAW / GSTR-3B) ==================== */}
+              {activeView === 'gst' && gstData && (
+                <div className="space-y-6">
+                  {/* Header & Action Bar */}
+                  <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 rounded-xl p-6 text-white shadow-md">
+                    <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                      <div>
+                        <div className="flex items-center gap-2.5">
+                          <span className="px-2.5 py-0.5 rounded text-xs font-bold bg-amber-400 text-amber-950 uppercase tracking-wide">
+                            Statutory Return
+                          </span>
+                          <span className="text-xs text-blue-200 font-medium">
+                            Central Goods & Services Tax Act, 2017 &bull; Rule 61(5)
+                          </span>
+                        </div>
+                        <h2 className="text-2xl font-bold mt-1 tracking-tight">
+                          FORM GSTR-3B &mdash; Summary Tax Return
+                        </h2>
+                        <p className="text-xs text-blue-200/90 mt-1 max-w-2xl">
+                          Monthly / Quarterly statutory summary return for outward supplies (GST intake), inward input tax credit (GST outgoing), and net tax settlement payable in cash vs credit carried forward.
+                        </p>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mt-3 text-xs text-blue-100">
+                          <div>
+                            <span className="opacity-70">GSTIN:</span>{' '}
+                            <span className="font-semibold text-white">{companySettings?.gstin || gstData.companySettings.gstin || '06AAACK9999K1Z5'}</span>
+                          </div>
+                          <div>
+                            <span className="opacity-70">Jurisdiction / State:</span>{' '}
+                            <span className="font-semibold text-white">{companySettings?.state || gstData.companySettings.state || 'Haryana'}</span>
+                          </div>
+                          <div>
+                            <span className="opacity-70">Tax Period:</span>{' '}
+                            <span className="font-semibold text-white">{getPeriodLabel()} ({gstData.financialYear})</span>
+                          </div>
+                          <div>
+                            <span className="opacity-70">Statutory Due Date:</span>{' '}
+                            <span className="font-semibold text-amber-300">{gstData.statutoryDueDate}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* PDF Action Buttons */}
+                      <div className="flex items-center gap-2.5 self-stretch md:self-auto justify-end">
+                        <button
+                          onClick={() => handleGenerateTaxPDF('preview')}
+                          disabled={taxPdfGenerating}
+                          className="flex items-center gap-2 px-4 py-2 bg-white/10 hover:bg-white/20 text-white rounded-lg text-sm font-medium border border-white/20 transition-colors disabled:opacity-50"
+                        >
+                          <Eye className="w-4 h-4" />
+                          Preview GSTR-3B PDF
+                        </button>
+                        <button
+                          onClick={() => handleGenerateTaxPDF('download')}
+                          disabled={taxPdfGenerating}
+                          className="flex items-center gap-2 px-4 py-2 bg-green-500 hover:bg-green-600 text-white rounded-lg text-sm font-medium shadow transition-colors disabled:opacity-50"
+                        >
+                          <Download className="w-4 h-4" />
+                          {taxPdfGenerating ? 'Generating...' : 'Download GSTR-3B PDF'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 3 Core Statutory KPI Cards: Intake, Outgoing, Overall Due */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {/* 1. GST Intake (Output Tax Liability) */}
+                    <div className="bg-white border border-blue-200 rounded-xl p-5 shadow-sm relative overflow-hidden">
+                      <div className="flex items-center justify-between pb-2 border-b border-blue-100">
+                        <span className="text-xs font-bold text-blue-700 tracking-wider uppercase">
+                          1. GST INTAKE (OUTPUT TAX)
+                        </span>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-100 text-blue-800">
+                          Table 3.1 Total
+                        </span>
+                      </div>
+                      <div className="mt-3">
+                        <p className="text-xs text-gray-500">Total Output Tax Liability</p>
+                        <p className="text-2xl font-bold text-gray-900 mt-0.5">
+                          {fmtCurr(gstData.intake.totalOutputTax, 'INR')}
+                        </p>
+                      </div>
+                      <div className="mt-3 pt-3 border-t border-gray-100 space-y-1.5 text-xs text-gray-600">
+                        <div className="flex justify-between">
+                          <span>Taxable Supplies Value:</span>
+                          <span className="font-medium text-gray-900">{fmtCurr(gstData.intake.totalTaxableValue, 'INR')}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Integrated Tax (IGST):</span>
+                          <span className="font-medium text-gray-900">{fmtCurr(gstData.intake.igst, 'INR')}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Central Tax (CGST):</span>
+                          <span className="font-medium text-gray-900">{fmtCurr(gstData.intake.cgst, 'INR')}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>State / UT Tax (SGST):</span>
+                          <span className="font-medium text-gray-900">{fmtCurr(gstData.intake.sgst, 'INR')}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 2. GST Outgoing (Eligible Input Tax Credit / ITC) */}
+                    <div className="bg-white border border-green-200 rounded-xl p-5 shadow-sm relative overflow-hidden">
+                      <div className="flex items-center justify-between pb-2 border-b border-green-100">
+                        <span className="text-xs font-bold text-green-700 tracking-wider uppercase">
+                          2. GST OUTGOING (ELIGIBLE ITC)
+                        </span>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-green-100 text-green-800">
+                          Table 4(C) Net
+                        </span>
+                      </div>
+                      <div className="mt-3">
+                        <p className="text-xs text-gray-500">Net Eligible Input Tax Credit</p>
+                        <p className="text-2xl font-bold text-gray-900 mt-0.5">
+                          {fmtCurr(gstData.outgoing.totalEligibleITC, 'INR')}
+                        </p>
+                      </div>
+                      <div className="mt-3 pt-3 border-t border-gray-100 space-y-1.5 text-xs text-gray-600">
+                        <div className="flex justify-between">
+                          <span>Eligible Inward Purchases:</span>
+                          <span className="font-medium text-gray-900">{fmtCurr(gstData.outgoing.totalTaxableValue, 'INR')}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Integrated Tax (IGST):</span>
+                          <span className="font-medium text-gray-900">{fmtCurr(gstData.outgoing.igst, 'INR')}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Central Tax (CGST):</span>
+                          <span className="font-medium text-gray-900">{fmtCurr(gstData.outgoing.cgst, 'INR')}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>State / UT Tax (SGST):</span>
+                          <span className="font-medium text-gray-900">{fmtCurr(gstData.outgoing.sgst, 'INR')}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 3. Overall Due (Tax Payable in Cash vs Credit Carried Forward) */}
+                    <div className={`border rounded-xl p-5 shadow-sm relative overflow-hidden ${
+                      gstData.overallDue.status === 'payable'
+                        ? 'bg-red-50/50 border-red-200'
+                        : 'bg-emerald-50/50 border-emerald-200'
+                    }`}>
+                      <div className="flex items-center justify-between pb-2 border-b border-gray-200">
+                        <span className={`text-xs font-bold tracking-wider uppercase ${
+                          gstData.overallDue.status === 'payable' ? 'text-red-700' : 'text-emerald-700'
+                        }`}>
+                          3. OVERALL DUE (SETTLEMENT)
+                        </span>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                          gstData.overallDue.status === 'payable'
+                            ? 'bg-red-100 text-red-800'
+                            : 'bg-emerald-100 text-emerald-800'
+                        }`}>
+                          Table 6.1 Net
+                        </span>
+                      </div>
+                      <div className="mt-3">
+                        <p className="text-xs text-gray-600">
+                          {gstData.overallDue.status === 'payable'
+                            ? 'Net GST Payable in Cash (Cash Ledger)'
+                            : 'Net ITC Balance Carried Forward (Credit Ledger)'}
+                        </p>
+                        <p className={`text-2xl font-bold mt-0.5 ${
+                          gstData.overallDue.status === 'payable' ? 'text-red-700' : 'text-emerald-700'
+                        }`}>
+                          {fmtCurr(
+                            gstData.overallDue.status === 'payable'
+                              ? gstData.overallDue.totalNetPayable
+                              : gstData.overallDue.totalCreditCarriedForward,
+                            'INR'
+                          )}
+                        </p>
+                      </div>
+                      <div className="mt-3 pt-3 border-t border-gray-200 space-y-1.5 text-xs text-gray-600">
+                        <div className="flex justify-between">
+                          <span>Paid through ITC Offset:</span>
+                          <span className="font-medium text-gray-900">{fmtCurr(gstData.overallDue.total.paid_via_itc, 'INR')}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>IGST Cash Due:</span>
+                          <span className="font-medium text-gray-900">{fmtCurr(gstData.overallDue.igst.tax_paid_in_cash, 'INR')}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>CGST + SGST Cash Due:</span>
+                          <span className="font-medium text-gray-900">
+                            {fmtCurr(gstData.overallDue.cgst.tax_paid_in_cash + gstData.overallDue.sgst.tax_paid_in_cash, 'INR')}
+                          </span>
+                        </div>
+                        <div className="flex justify-between font-medium">
+                          <span>Filing Due Date:</span>
+                          <span className="text-red-700">{gstData.statutoryDueDate}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Sub-Tabs for Statutory Tables vs Registers */}
+                  <div className="bg-white rounded-xl shadow-sm border border-gray-200">
+                    <div className="border-b border-gray-200 px-4 pt-3 flex gap-2">
+                      <button
+                        onClick={() => setTaxTabRegister('summary')}
+                        className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
+                          taxTabRegister === 'summary'
+                            ? 'border-blue-600 text-blue-600'
+                            : 'border-transparent text-gray-500 hover:text-gray-700'
+                        }`}
+                      >
+                        GSTR-3B Statutory Tables (3.1, 4, 6.1)
+                      </button>
+                      <button
+                        onClick={() => setTaxTabRegister('intake')}
+                        className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors flex items-center gap-1.5 ${
+                          taxTabRegister === 'intake'
+                            ? 'border-blue-600 text-blue-600'
+                            : 'border-transparent text-gray-500 hover:text-gray-700'
+                        }`}
+                      >
+                        Outward Supplies Register (Tax Invoices)
+                        <span className="px-1.5 py-0.2 rounded-full text-xs bg-blue-100 text-blue-800 font-semibold">
+                          {gstData.intake.items.length}
+                        </span>
+                      </button>
+                      <button
+                        onClick={() => setTaxTabRegister('outgoing')}
+                        className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors flex items-center gap-1.5 ${
+                          taxTabRegister === 'outgoing'
+                            ? 'border-blue-600 text-blue-600'
+                            : 'border-transparent text-gray-500 hover:text-gray-700'
+                        }`}
+                      >
+                        Inward Supplies Register (Purchase Vouchers / ITC)
+                        <span className="px-1.5 py-0.2 rounded-full text-xs bg-green-100 text-green-800 font-semibold">
+                          {gstData.outgoing.items.length}
+                        </span>
+                      </button>
+                    </div>
+
+                    <div className="p-5">
+                      {/* Sub-View: Statutory Tables */}
+                      {taxTabRegister === 'summary' && (
+                        <div className="space-y-6">
+                          {/* Table 3.1 Outward Supplies */}
+                          <div>
+                            <div className="flex items-center justify-between pb-2 mb-3 border-b border-gray-200">
+                              <div>
+                                <h4 className="text-sm font-bold text-gray-900">
+                                  3.1 Details of Outward Supplies and Inward Supplies Liable to Reverse Charge
+                                </h4>
+                                <p className="text-xs text-gray-500">
+                                  As required under Table 3.1 of Form GSTR-3B
+                                </p>
+                              </div>
+                              <span className="text-xs font-semibold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                                Output Tax Intake
+                              </span>
+                            </div>
+                            <div className="overflow-x-auto border border-gray-200 rounded-lg">
+                              <table className="w-full text-xs text-left">
+                                <thead className="bg-gray-50 text-gray-700 font-semibold border-b border-gray-200">
+                                  <tr>
+                                    <th className="py-2.5 px-3">Nature of Supplies</th>
+                                    <th className="py-2.5 px-3 text-right">Total Taxable Value</th>
+                                    <th className="py-2.5 px-3 text-right">Integrated Tax (IGST)</th>
+                                    <th className="py-2.5 px-3 text-right">Central Tax (CGST)</th>
+                                    <th className="py-2.5 px-3 text-right">State / UT Tax (SGST)</th>
+                                    <th className="py-2.5 px-3 text-right">Total Tax Liability</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-100">
+                                  <tr>
+                                    <td className="py-2.5 px-3 font-medium text-gray-800">
+                                      (a) Outward taxable supplies (other than zero rated, nil rated and exempted)
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(gstData.intake.table31.outwardTaxable.taxable_value, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(gstData.intake.table31.outwardTaxable.igst, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(gstData.intake.table31.outwardTaxable.cgst, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(gstData.intake.table31.outwardTaxable.sgst, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right font-semibold text-gray-900">{fmtCurr(gstData.intake.table31.outwardTaxable.total_tax, 'INR')}</td>
+                                  </tr>
+                                  <tr>
+                                    <td className="py-2.5 px-3 font-medium text-gray-800">
+                                      (b) Outward taxable supplies (zero rated - exports / SEZ)
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(gstData.intake.table31.zeroRated.taxable_value, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(gstData.intake.table31.zeroRated.igst, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(gstData.intake.table31.zeroRated.cgst, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(gstData.intake.table31.zeroRated.sgst, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right font-semibold text-gray-900">{fmtCurr(gstData.intake.table31.zeroRated.total_tax, 'INR')}</td>
+                                  </tr>
+                                  <tr>
+                                    <td className="py-2.5 px-3 font-medium text-gray-800">
+                                      (c) Other outward supplies (nil rated, exempted)
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(gstData.intake.table31.nilRatedExempt.taxable_value, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(0, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(0, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(0, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right font-semibold text-gray-900">{fmtCurr(0, 'INR')}</td>
+                                  </tr>
+                                  <tr>
+                                    <td className="py-2.5 px-3 font-medium text-gray-800">
+                                      (d) Inward supplies liable to reverse charge
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(gstData.intake.table31.inwardReverseCharge.taxable_value, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(0, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(0, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(0, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right font-semibold text-gray-900">{fmtCurr(0, 'INR')}</td>
+                                  </tr>
+                                  <tr className="bg-blue-50/70 font-bold text-blue-900 border-t-2 border-blue-200">
+                                    <td className="py-3 px-3">Total Table 3.1 Outward Liability (GST Intake)</td>
+                                    <td className="py-3 px-3 text-right">{fmtCurr(gstData.intake.totalTaxableValue, 'INR')}</td>
+                                    <td className="py-3 px-3 text-right">{fmtCurr(gstData.intake.igst, 'INR')}</td>
+                                    <td className="py-3 px-3 text-right">{fmtCurr(gstData.intake.cgst, 'INR')}</td>
+                                    <td className="py-3 px-3 text-right">{fmtCurr(gstData.intake.sgst, 'INR')}</td>
+                                    <td className="py-3 px-3 text-right text-blue-700 text-sm">{fmtCurr(gstData.intake.totalOutputTax, 'INR')}</td>
+                                  </tr>
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+
+                          {/* Table 4 Eligible ITC */}
+                          <div>
+                            <div className="flex items-center justify-between pb-2 mb-3 border-b border-gray-200">
+                              <div>
+                                <h4 className="text-sm font-bold text-gray-900">
+                                  4. Eligible Input Tax Credit (ITC)
+                                </h4>
+                                <p className="text-xs text-gray-500">
+                                  Section 16 & Section 17 of CGST Act, 2017 & Table 4 of Form GSTR-3B
+                                </p>
+                              </div>
+                              <span className="text-xs font-semibold px-2 py-0.5 rounded bg-green-50 text-green-700 border border-green-200">
+                                Input Tax Credit Outgoing
+                              </span>
+                            </div>
+                            <div className="overflow-x-auto border border-gray-200 rounded-lg">
+                              <table className="w-full text-xs text-left">
+                                <thead className="bg-gray-50 text-gray-700 font-semibold border-b border-gray-200">
+                                  <tr>
+                                    <th className="py-2.5 px-3">Details of Input Tax Credit</th>
+                                    <th className="py-2.5 px-3 text-right">Taxable Inward Spend</th>
+                                    <th className="py-2.5 px-3 text-right">Integrated Tax (IGST)</th>
+                                    <th className="py-2.5 px-3 text-right">Central Tax (CGST)</th>
+                                    <th className="py-2.5 px-3 text-right">State / UT Tax (SGST)</th>
+                                    <th className="py-2.5 px-3 text-right">Total Eligible ITC</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-100">
+                                  <tr>
+                                    <td className="py-2.5 px-3 font-medium text-gray-800">
+                                      (A)(5) All other ITC (Inward business supplies & vendor purchases)
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(gstData.outgoing.table4.allOtherITC.taxable_value, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(gstData.outgoing.table4.allOtherITC.igst, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(gstData.outgoing.table4.allOtherITC.cgst, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(gstData.outgoing.table4.allOtherITC.sgst, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right font-semibold text-gray-900">{fmtCurr(gstData.outgoing.table4.allOtherITC.total_itc, 'INR')}</td>
+                                  </tr>
+                                  <tr>
+                                    <td className="py-2.5 px-3 font-medium text-gray-800">
+                                      (A)(2) Import of services
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(gstData.outgoing.table4.importServices.taxable_value, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(gstData.outgoing.table4.importServices.igst, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(0, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(0, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right font-semibold text-gray-900">{fmtCurr(gstData.outgoing.table4.importServices.total_itc, 'INR')}</td>
+                                  </tr>
+                                  <tr>
+                                    <td className="py-2.5 px-3 font-medium text-gray-800">
+                                      (B) ITC Reversed (As per Rules 42 & 43)
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(0, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(0, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(0, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(0, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right font-semibold text-gray-900">{fmtCurr(0, 'INR')}</td>
+                                  </tr>
+                                  <tr className="bg-green-50/70 font-bold text-green-900 border-t-2 border-green-200">
+                                    <td className="py-3 px-3">(C) Net Eligible ITC Available (GST Outgoing)</td>
+                                    <td className="py-3 px-3 text-right">{fmtCurr(gstData.outgoing.totalTaxableValue, 'INR')}</td>
+                                    <td className="py-3 px-3 text-right">{fmtCurr(gstData.outgoing.igst, 'INR')}</td>
+                                    <td className="py-3 px-3 text-right">{fmtCurr(gstData.outgoing.cgst, 'INR')}</td>
+                                    <td className="py-3 px-3 text-right">{fmtCurr(gstData.outgoing.sgst, 'INR')}</td>
+                                    <td className="py-3 px-3 text-right text-green-700 text-sm">{fmtCurr(gstData.outgoing.totalEligibleITC, 'INR')}</td>
+                                  </tr>
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+
+                          {/* Table 6.1 Payment of Tax */}
+                          <div>
+                            <div className="flex items-center justify-between pb-2 mb-3 border-b border-gray-200">
+                              <div>
+                                <h4 className="text-sm font-bold text-gray-900">
+                                  6.1 Payment of Tax (Net Tax Payable in Cash vs Credit Carried Forward)
+                                </h4>
+                                <p className="text-xs text-gray-500">
+                                  Statutory tax offset and final cash outflow determination
+                                </p>
+                              </div>
+                              <span className="text-xs font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                Overall Due Settlement
+                              </span>
+                            </div>
+                            <div className="overflow-x-auto border border-gray-200 rounded-lg">
+                              <table className="w-full text-xs text-left">
+                                <thead className="bg-gray-50 text-gray-700 font-semibold border-b border-gray-200">
+                                  <tr>
+                                    <th className="py-2.5 px-3">Tax Head Description</th>
+                                    <th className="py-2.5 px-3 text-right">Output Tax Payable</th>
+                                    <th className="py-2.5 px-3 text-right">Paid through ITC Offset</th>
+                                    <th className="py-2.5 px-3 text-right">Tax Paid in Cash</th>
+                                    <th className="py-2.5 px-3 text-right">ITC Balance Carried Forward</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-100">
+                                  <tr>
+                                    <td className="py-2.5 px-3 font-medium text-gray-800">Integrated Tax (IGST)</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(gstData.overallDue.igst.tax_payable, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right text-green-600">{fmtCurr(gstData.overallDue.igst.paid_via_itc, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right font-medium text-red-600">{fmtCurr(gstData.overallDue.igst.tax_paid_in_cash, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right font-medium text-blue-600">{fmtCurr(gstData.overallDue.igst.balance_credit_carried_forward, 'INR')}</td>
+                                  </tr>
+                                  <tr>
+                                    <td className="py-2.5 px-3 font-medium text-gray-800">Central Tax (CGST)</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(gstData.overallDue.cgst.tax_payable, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right text-green-600">{fmtCurr(gstData.overallDue.cgst.paid_via_itc, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right font-medium text-red-600">{fmtCurr(gstData.overallDue.cgst.tax_paid_in_cash, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right font-medium text-blue-600">{fmtCurr(gstData.overallDue.cgst.balance_credit_carried_forward, 'INR')}</td>
+                                  </tr>
+                                  <tr>
+                                    <td className="py-2.5 px-3 font-medium text-gray-800">State / UT Tax (SGST)</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(gstData.overallDue.sgst.tax_payable, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right text-green-600">{fmtCurr(gstData.overallDue.sgst.paid_via_itc, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right font-medium text-red-600">{fmtCurr(gstData.overallDue.sgst.tax_paid_in_cash, 'INR')}</td>
+                                    <td className="py-2.5 px-3 text-right font-medium text-blue-600">{fmtCurr(gstData.overallDue.sgst.balance_credit_carried_forward, 'INR')}</td>
+                                  </tr>
+                                  <tr className="bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-300">
+                                    <td className="py-3 px-3">Total Net Settlement</td>
+                                    <td className="py-3 px-3 text-right">{fmtCurr(gstData.overallDue.total.tax_payable, 'INR')}</td>
+                                    <td className="py-3 px-3 text-right text-green-700">{fmtCurr(gstData.overallDue.total.paid_via_itc, 'INR')}</td>
+                                    <td className="py-3 px-3 text-right text-red-700 text-sm">
+                                      {fmtCurr(gstData.overallDue.totalNetPayable, 'INR')}
+                                    </td>
+                                    <td className="py-3 px-3 text-right text-blue-700 text-sm">
+                                      {fmtCurr(gstData.overallDue.totalCreditCarriedForward, 'INR')}
+                                    </td>
+                                  </tr>
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Sub-View: Outward Supplies Register (Tax Invoices) */}
+                      {taxTabRegister === 'intake' && (
+                        <div className="space-y-4">
+                          <div className="flex items-center justify-between">
+                            <h4 className="text-sm font-bold text-gray-800">
+                              Outward Taxable Supplies Register ({gstData.intake.items.length} Invoices)
+                            </h4>
+                            <span className="text-xs text-gray-500">Reconciled with Table 3.1</span>
+                          </div>
+                          <div className="overflow-x-auto border border-gray-200 rounded-lg">
+                            <table className="w-full text-xs text-left">
+                              <thead className="bg-gray-50 text-gray-700 font-semibold border-b border-gray-200">
+                                <tr>
+                                  <th className="py-2 px-3">Date</th>
+                                  <th className="py-2 px-3">Invoice No.</th>
+                                  <th className="py-2 px-3">Recipient Customer</th>
+                                  <th className="py-2 px-3">GSTIN</th>
+                                  <th className="py-2 px-3">Type</th>
+                                  <th className="py-2 px-3 text-right">Taxable Value</th>
+                                  <th className="py-2 px-3 text-right">IGST</th>
+                                  <th className="py-2 px-3 text-right">CGST</th>
+                                  <th className="py-2 px-3 text-right">SGST</th>
+                                  <th className="py-2 px-3 text-right">Total Tax</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-gray-100">
+                                {gstData.intake.items.length === 0 ? (
+                                  <tr>
+                                    <td colSpan={10} className="py-8 text-center text-gray-400">
+                                      No outward taxable supplies recorded in this period.
+                                    </td>
+                                  </tr>
+                                ) : (
+                                  gstData.intake.items.map((item) => (
+                                    <tr key={item.id} className="hover:bg-gray-50/80">
+                                      <td className="py-2 px-3 whitespace-nowrap">{formatDate(item.date)}</td>
+                                      <td className="py-2 px-3 font-medium text-gray-900">{item.reference_number}</td>
+                                      <td className="py-2 px-3 font-medium text-gray-800">{item.party_name}</td>
+                                      <td className="py-2 px-3 text-gray-500">{item.party_gstin || 'Unregistered'}</td>
+                                      <td className="py-2 px-3">
+                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                          item.supply_type === 'intra-state'
+                                            ? 'bg-blue-100 text-blue-700'
+                                            : item.supply_type === 'inter-state'
+                                            ? 'bg-purple-100 text-purple-700'
+                                            : 'bg-amber-100 text-amber-700'
+                                        }`}>
+                                          {item.supply_type === 'intra-state' ? 'Intra' : item.supply_type === 'inter-state' ? 'Inter' : 'Export'}
+                                        </span>
+                                      </td>
+                                      <td className="py-2 px-3 text-right">{fmtCurr(item.taxable_amount, 'INR')}</td>
+                                      <td className="py-2 px-3 text-right">{fmtCurr(item.igst_amount, 'INR')}</td>
+                                      <td className="py-2 px-3 text-right">{fmtCurr(item.cgst_amount, 'INR')}</td>
+                                      <td className="py-2 px-3 text-right">{fmtCurr(item.sgst_amount, 'INR')}</td>
+                                      <td className="py-2 px-3 text-right font-semibold text-gray-900">{fmtCurr(item.total_tax, 'INR')}</td>
+                                    </tr>
+                                  ))
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Sub-View: Inward Supplies Register (Purchase Vouchers) */}
+                      {taxTabRegister === 'outgoing' && (
+                        <div className="space-y-4">
+                          <div className="flex items-center justify-between">
+                            <h4 className="text-sm font-bold text-gray-800">
+                              Inward Supplies / Eligible Purchase Vouchers ({gstData.outgoing.items.length} Vouchers)
+                            </h4>
+                            <span className="text-xs text-gray-500">Reconciled with Table 4</span>
+                          </div>
+                          <div className="overflow-x-auto border border-gray-200 rounded-lg">
+                            <table className="w-full text-xs text-left">
+                              <thead className="bg-gray-50 text-gray-700 font-semibold border-b border-gray-200">
+                                <tr>
+                                  <th className="py-2 px-3">Date</th>
+                                  <th className="py-2 px-3">Voucher No.</th>
+                                  <th className="py-2 px-3">Vendor / Supplier</th>
+                                  <th className="py-2 px-3">Category</th>
+                                  <th className="py-2 px-3">Type</th>
+                                  <th className="py-2 px-3 text-right">Taxable Spend</th>
+                                  <th className="py-2 px-3 text-right">IGST</th>
+                                  <th className="py-2 px-3 text-right">CGST</th>
+                                  <th className="py-2 px-3 text-right">SGST</th>
+                                  <th className="py-2 px-3 text-right">Eligible ITC</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-gray-100">
+                                {gstData.outgoing.items.length === 0 ? (
+                                  <tr>
+                                    <td colSpan={10} className="py-8 text-center text-gray-400">
+                                      No inward purchase vouchers recorded in this period.
+                                    </td>
+                                  </tr>
+                                ) : (
+                                  gstData.outgoing.items.map((item) => (
+                                    <tr key={item.id} className="hover:bg-gray-50/80">
+                                      <td className="py-2 px-3 whitespace-nowrap">{formatDate(item.date)}</td>
+                                      <td className="py-2 px-3 font-medium text-gray-900">{item.reference_number}</td>
+                                      <td className="py-2 px-3 font-medium text-gray-800">{item.party_name}</td>
+                                      <td className="py-2 px-3 text-gray-500">{item.category || 'General Expense'}</td>
+                                      <td className="py-2 px-3">
+                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                          item.supply_type === 'intra-state'
+                                            ? 'bg-green-100 text-green-700'
+                                            : 'bg-purple-100 text-purple-700'
+                                        }`}>
+                                          {item.supply_type === 'intra-state' ? 'Intra' : 'Inter'}
+                                        </span>
+                                      </td>
+                                      <td className="py-2 px-3 text-right">{fmtCurr(item.taxable_amount, 'INR')}</td>
+                                      <td className="py-2 px-3 text-right">{fmtCurr(item.igst_amount, 'INR')}</td>
+                                      <td className="py-2 px-3 text-right">{fmtCurr(item.cgst_amount, 'INR')}</td>
+                                      <td className="py-2 px-3 text-right">{fmtCurr(item.sgst_amount, 'INR')}</td>
+                                      <td className="py-2 px-3 text-right font-semibold text-green-700">{fmtCurr(item.total_tax, 'INR')}</td>
+                                    </tr>
+                                  ))
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Statutory Legal Footer */}
+                  <div className="bg-gray-50 border border-gray-200 rounded-lg p-3.5 text-xs text-gray-600 flex items-start gap-3">
+                    <ShieldCheck className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
+                    <div>
+                      <p className="font-semibold text-gray-900">
+                        Indian Statutory Compliance &mdash; Central Goods and Services Tax Act, 2017
+                      </p>
+                      <p className="mt-0.5 text-gray-500">
+                        Form GSTR-3B summary return generated pursuant to Rule 61(5) of the Central Goods and Services Tax Rules, 2017. Registered GSTIN: {companySettings?.gstin || gstData.companySettings.gstin || '06AAACK9999K1Z5'}. Retain all tax invoices, credit notes, and input tax vouchers for a minimum period of 72 months pursuant to Section 36 of the CGST Act.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ==================== STATUTORY VAT REPORTING VIEW (IRISH LAW / REVENUE VAT 3) ==================== */}
+              {activeView === 'vat' && vatData && (
+                <div className="space-y-6">
+                  {/* Header & Action Bar */}
+                  <div className="bg-gradient-to-r from-emerald-900 via-teal-900 to-slate-900 rounded-xl p-6 text-white shadow-md">
+                    <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                      <div>
+                        <div className="flex items-center gap-2.5">
+                          <span className="px-2.5 py-0.5 rounded text-xs font-bold bg-amber-400 text-amber-950 uppercase tracking-wide">
+                            Statutory Return
+                          </span>
+                          <span className="text-xs text-emerald-200 font-medium">
+                            Revenue Commissioners Ireland &bull; Value-Added Tax Consolidation Act 2010
+                          </span>
+                        </div>
+                        <h2 className="text-2xl font-bold mt-1 tracking-tight">
+                          FORM VAT 3 &mdash; Value-Added Tax Return
+                        </h2>
+                        <p className="text-xs text-emerald-200/90 mt-1 max-w-2xl">
+                          Statutory VAT 3 return detailing Box T1 (VAT on sales / turnover intake), Box T2 (VAT on purchases / deductible outgoing), and overall due Box T3 (Net VAT Payable) or Box T4 (Net VAT Repayable).
+                        </p>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mt-3 text-xs text-emerald-100">
+                          <div>
+                            <span className="opacity-70">VAT Reg No:</span>{' '}
+                            <span className="font-semibold text-white">{companySettings?.vat_number || vatData.companySettings.vat_number || 'IE3948210AH'}</span>
+                          </div>
+                          <div>
+                            <span className="opacity-70">CRO Company No:</span>{' '}
+                            <span className="font-semibold text-white">{companySettings?.cro_number || vatData.companySettings.cro_number || '748192'}</span>
+                          </div>
+                          <div>
+                            <span className="opacity-70">Tax Period:</span>{' '}
+                            <span className="font-semibold text-white">{getPeriodLabel()} (Tax Year {vatData.calendarYear})</span>
+                          </div>
+                          <div>
+                            <span className="opacity-70">ROS Filing Due:</span>{' '}
+                            <span className="font-semibold text-amber-300">{vatData.rosDueDate}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* PDF Action Buttons */}
+                      <div className="flex items-center gap-2.5 self-stretch md:self-auto justify-end">
+                        <button
+                          onClick={() => handleGenerateTaxPDF('preview')}
+                          disabled={taxPdfGenerating}
+                          className="flex items-center gap-2 px-4 py-2 bg-white/10 hover:bg-white/20 text-white rounded-lg text-sm font-medium border border-white/20 transition-colors disabled:opacity-50"
+                        >
+                          <Eye className="w-4 h-4" />
+                          Preview VAT 3 PDF
+                        </button>
+                        <button
+                          onClick={() => handleGenerateTaxPDF('download')}
+                          disabled={taxPdfGenerating}
+                          className="flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg text-sm font-medium shadow transition-colors disabled:opacity-50"
+                        >
+                          <Download className="w-4 h-4" />
+                          {taxPdfGenerating ? 'Generating...' : 'Download VAT 3 PDF'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 3 Core Statutory KPI Cards: Intake (Box T1), Outgoing (Box T2), Overall Due (Box T3/T4) */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {/* 1. VAT Intake (Box T1 - VAT on Sales) */}
+                    <div className="bg-white border border-blue-200 rounded-xl p-5 shadow-sm relative overflow-hidden">
+                      <div className="flex items-center justify-between pb-2 border-b border-blue-100">
+                        <span className="text-xs font-bold text-blue-700 tracking-wider uppercase">
+                          1. VAT INTAKE (BOX T1 - SALES)
+                        </span>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-100 text-blue-800">
+                          Box T1 Official
+                        </span>
+                      </div>
+                      <div className="mt-3">
+                        <p className="text-xs text-gray-500">VAT Charged on Sales / Turnover</p>
+                        <p className="text-2xl font-bold text-gray-900 mt-0.5">
+                          {fmtCurr(vatData.intake.boxT1, 'EUR')}
+                        </p>
+                      </div>
+                      <div className="mt-3 pt-3 border-t border-gray-100 space-y-1.5 text-xs text-gray-600">
+                        <div className="flex justify-between">
+                          <span>Gross Turnover (incl. VAT):</span>
+                          <span className="font-medium text-gray-900">{fmtCurr(vatData.intake.grossTurnover, 'EUR')}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Net Turnover (excl. VAT):</span>
+                          <span className="font-medium text-gray-900">{fmtCurr(vatData.intake.netTurnover, 'EUR')}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Standard 23% VAT:</span>
+                          <span className="font-medium text-gray-900">{fmtCurr(vatData.intake.rateSchedule.standard23.vatAmount, 'EUR')}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Reduced 13.5% VAT:</span>
+                          <span className="font-medium text-gray-900">{fmtCurr(vatData.intake.rateSchedule.reduced135.vatAmount, 'EUR')}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 2. VAT Outgoing (Box T2 - VAT on Purchases) */}
+                    <div className="bg-white border border-green-200 rounded-xl p-5 shadow-sm relative overflow-hidden">
+                      <div className="flex items-center justify-between pb-2 border-b border-green-100">
+                        <span className="text-xs font-bold text-green-700 tracking-wider uppercase">
+                          2. VAT OUTGOING (BOX T2 - PURCHASES)
+                        </span>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-green-100 text-green-800">
+                          Box T2 Official
+                        </span>
+                      </div>
+                      <div className="mt-3">
+                        <p className="text-xs text-gray-500">Allowable Deductible Input VAT (s.59)</p>
+                        <p className="text-2xl font-bold text-gray-900 mt-0.5">
+                          {fmtCurr(vatData.outgoing.boxT2, 'EUR')}
+                        </p>
+                      </div>
+                      <div className="mt-3 pt-3 border-t border-gray-100 space-y-1.5 text-xs text-gray-600">
+                        <div className="flex justify-between">
+                          <span>Gross Inward Purchases:</span>
+                          <span className="font-medium text-gray-900">{fmtCurr(vatData.outgoing.grossPurchases, 'EUR')}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Net Deductible Purchases:</span>
+                          <span className="font-medium text-gray-900">{fmtCurr(vatData.outgoing.netPurchases, 'EUR')}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Expense Categories Count:</span>
+                          <span className="font-medium text-gray-900">{vatData.outgoing.breakdownByCategory.length}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Statutory Basis:</span>
+                          <span className="font-medium text-gray-900">s.59 VATCA 2010</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 3. Overall Due: Box T3 Net VAT Payable / Box T4 Net VAT Repayable */}
+                    <div className={`border rounded-xl p-5 shadow-sm relative overflow-hidden ${
+                      vatData.overallDue.status === 'payable'
+                        ? 'bg-red-50/50 border-red-200'
+                        : 'bg-emerald-50/50 border-emerald-200'
+                    }`}>
+                      <div className="flex items-center justify-between pb-2 border-b border-gray-200">
+                        <span className={`text-xs font-bold tracking-wider uppercase ${
+                          vatData.overallDue.status === 'payable' ? 'text-red-700' : 'text-emerald-700'
+                        }`}>
+                          3. OVERALL DUE (BOX T3 / T4)
+                        </span>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                          vatData.overallDue.status === 'payable'
+                            ? 'bg-red-100 text-red-800'
+                            : 'bg-emerald-100 text-emerald-800'
+                        }`}>
+                          {vatData.overallDue.status === 'payable' ? 'Box T3 Payable' : 'Box T4 Repayable'}
+                        </span>
+                      </div>
+                      <div className="mt-3">
+                        <p className="text-xs text-gray-600">
+                          {vatData.overallDue.status === 'payable'
+                            ? 'Box T3: Net VAT Payable to Revenue'
+                            : 'Box T4: Net VAT Repayable by Revenue'}
+                        </p>
+                        <p className={`text-2xl font-bold mt-0.5 ${
+                          vatData.overallDue.status === 'payable' ? 'text-red-700' : 'text-emerald-700'
+                        }`}>
+                          {fmtCurr(
+                            vatData.overallDue.status === 'payable'
+                              ? vatData.overallDue.boxT3NetPayable
+                              : vatData.overallDue.boxT4NetRepayable,
+                            'EUR'
+                          )}
+                        </p>
+                      </div>
+                      <div className="mt-3 pt-3 border-t border-gray-200 space-y-1.5 text-xs text-gray-600">
+                        <div className="flex justify-between">
+                          <span>T1 (Sales) minus T2 (Purchases):</span>
+                          <span className="font-medium text-gray-900">
+                            {fmtCurr(vatData.intake.boxT1 - vatData.outgoing.boxT2, 'EUR')}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Paper Filing Deadline:</span>
+                          <span className="font-medium text-gray-900">{vatData.statutoryDueDate}</span>
+                        </div>
+                        <div className="flex justify-between font-medium">
+                          <span>ROS Online Deadline:</span>
+                          <span className="text-red-700">{vatData.rosDueDate}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Statutory Status:</span>
+                          <span className="font-semibold text-gray-900">
+                            {vatData.overallDue.status === 'payable' ? 'Remittance Required' : 'Repayment Claimable'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Sub-Tabs for VAT View */}
+                  <div className="bg-white rounded-xl shadow-sm border border-gray-200">
+                    <div className="border-b border-gray-200 px-4 pt-3 flex gap-2">
+                      <button
+                        onClick={() => setTaxTabRegister('summary')}
+                        className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
+                          taxTabRegister === 'summary'
+                            ? 'border-emerald-600 text-emerald-600'
+                            : 'border-transparent text-gray-500 hover:text-gray-700'
+                        }`}
+                      >
+                        Revenue VAT 3 Form & Rates Schedule
+                      </button>
+                      <button
+                        onClick={() => setTaxTabRegister('intake')}
+                        className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors flex items-center gap-1.5 ${
+                          taxTabRegister === 'intake'
+                            ? 'border-emerald-600 text-emerald-600'
+                            : 'border-transparent text-gray-500 hover:text-gray-700'
+                        }`}
+                      >
+                        Outward Sales Invoices Audit Trail
+                        <span className="px-1.5 py-0.2 rounded-full text-xs bg-blue-100 text-blue-800 font-semibold">
+                          {vatData.intake.items.length}
+                        </span>
+                      </button>
+                      <button
+                        onClick={() => setTaxTabRegister('outgoing')}
+                        className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors flex items-center gap-1.5 ${
+                          taxTabRegister === 'outgoing'
+                            ? 'border-emerald-600 text-emerald-600'
+                            : 'border-transparent text-gray-500 hover:text-gray-700'
+                        }`}
+                      >
+                        Inward Deductible VAT Purchases Audit Trail
+                        <span className="px-1.5 py-0.2 rounded-full text-xs bg-green-100 text-green-800 font-semibold">
+                          {vatData.outgoing.items.length}
+                        </span>
+                      </button>
+                    </div>
+
+                    <div className="p-5">
+                      {/* Sub-View: Revenue VAT 3 Form Boxes & Rates Schedule */}
+                      {taxTabRegister === 'summary' && (
+                        <div className="space-y-6">
+                          {/* Official VAT 3 Boxes Grid */}
+                          <div>
+                            <div className="flex items-center justify-between pb-2 mb-3 border-b border-gray-200">
+                              <div>
+                                <h4 className="text-sm font-bold text-gray-900">
+                                  Revenue Commissioners Ireland &mdash; Form VAT 3 Statutory Return Boxes
+                                </h4>
+                                <p className="text-xs text-gray-500">
+                                  Section 76 & Section 77 of Value-Added Tax Consolidation Act 2010
+                                </p>
+                              </div>
+                              <span className="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                Revenue Ireland Format
+                              </span>
+                            </div>
+                            <div className="overflow-x-auto border border-gray-200 rounded-lg">
+                              <table className="w-full text-xs text-left">
+                                <thead className="bg-gray-50 text-gray-700 font-semibold border-b border-gray-200">
+                                  <tr>
+                                    <th className="py-2.5 px-3">Box Code</th>
+                                    <th className="py-2.5 px-3">Statutory Return Description</th>
+                                    <th className="py-2.5 px-3">Statutory Basis / Condition</th>
+                                    <th className="py-2.5 px-3 text-right">Declared Amount</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-100">
+                                  <tr className="hover:bg-gray-50">
+                                    <td className="py-2.5 px-3 font-bold text-blue-700">Box T1</td>
+                                    <td className="py-2.5 px-3 font-medium text-gray-900">VAT on Sales (Intake)</td>
+                                    <td className="py-2.5 px-3 text-gray-500">Output tax on goods and services supplied</td>
+                                    <td className="py-2.5 px-3 text-right font-bold text-gray-900">{fmtCurr(vatData.intake.boxT1, 'EUR')}</td>
+                                  </tr>
+                                  <tr className="hover:bg-gray-50">
+                                    <td className="py-2.5 px-3 font-bold text-green-700">Box T2</td>
+                                    <td className="py-2.5 px-3 font-medium text-gray-900">VAT on Purchases (Outgoing)</td>
+                                    <td className="py-2.5 px-3 text-gray-500">Allowable deductible business inputs under s.59</td>
+                                    <td className="py-2.5 px-3 text-right font-bold text-gray-900">{fmtCurr(vatData.outgoing.boxT2, 'EUR')}</td>
+                                  </tr>
+                                  <tr className={`hover:bg-gray-50 ${vatData.overallDue.status === 'payable' ? 'bg-red-50/50' : ''}`}>
+                                    <td className="py-2.5 px-3 font-bold text-red-700">Box T3</td>
+                                    <td className="py-2.5 px-3 font-medium text-gray-900">Net VAT Payable to Revenue</td>
+                                    <td className="py-2.5 px-3 text-gray-500">Payable if Box T1 exceeds Box T2 (T1 &minus; T2)</td>
+                                    <td className="py-2.5 px-3 text-right font-bold text-red-700">{fmtCurr(vatData.overallDue.boxT3NetPayable, 'EUR')}</td>
+                                  </tr>
+                                  <tr className={`hover:bg-gray-50 ${vatData.overallDue.status === 'repayable' ? 'bg-emerald-50/50' : ''}`}>
+                                    <td className="py-2.5 px-3 font-bold text-emerald-700">Box T4</td>
+                                    <td className="py-2.5 px-3 font-medium text-gray-900">Net VAT Repayable by Revenue</td>
+                                    <td className="py-2.5 px-3 text-gray-500">Repayable if Box T2 exceeds Box T1 (T2 &minus; T1)</td>
+                                    <td className="py-2.5 px-3 text-right font-bold text-emerald-700">{fmtCurr(vatData.overallDue.boxT4NetRepayable, 'EUR')}</td>
+                                  </tr>
+                                  <tr className="hover:bg-gray-50 bg-slate-50/50">
+                                    <td className="py-2 px-3 font-semibold text-slate-700">Box E1</td>
+                                    <td className="py-2 px-3 text-gray-800">Total value of goods sent to other EU Member States</td>
+                                    <td className="py-2 px-3 text-gray-500">Intra-EU Dispatches (Statistical return)</td>
+                                    <td className="py-2 px-3 text-right font-medium text-gray-800">{fmtCurr(vatData.statisticalBoxes.boxE1, 'EUR')}</td>
+                                  </tr>
+                                  <tr className="hover:bg-gray-50 bg-slate-50/50">
+                                    <td className="py-2 px-3 font-semibold text-slate-700">Box E2</td>
+                                    <td className="py-2 px-3 text-gray-800">Total value of goods received from other EU Member States</td>
+                                    <td className="py-2 px-3 text-gray-500">Intra-EU Arrivals (Statistical return)</td>
+                                    <td className="py-2 px-3 text-right font-medium text-gray-800">{fmtCurr(vatData.statisticalBoxes.boxE2, 'EUR')}</td>
+                                  </tr>
+                                  <tr className="hover:bg-gray-50 bg-slate-50/50">
+                                    <td className="py-2 px-3 font-semibold text-slate-700">Box ES1</td>
+                                    <td className="py-2 px-3 text-gray-800">Total value of services supplied to other EU Member States</td>
+                                    <td className="py-2 px-3 text-gray-500">VIES return declaration</td>
+                                    <td className="py-2 px-3 text-right font-medium text-gray-800">{fmtCurr(vatData.statisticalBoxes.boxES1, 'EUR')}</td>
+                                  </tr>
+                                  <tr className="hover:bg-gray-50 bg-slate-50/50">
+                                    <td className="py-2 px-3 font-semibold text-slate-700">Box ES2</td>
+                                    <td className="py-2 px-3 text-gray-800">Total value of services received from other EU Member States</td>
+                                    <td className="py-2 px-3 text-gray-500">Reverse charge applies</td>
+                                    <td className="py-2 px-3 text-right font-medium text-gray-800">{fmtCurr(vatData.statisticalBoxes.boxES2, 'EUR')}</td>
+                                  </tr>
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+
+                          {/* VAT Rates Schedule */}
+                          <div>
+                            <div className="flex items-center justify-between pb-2 mb-3 border-b border-gray-200">
+                              <div>
+                                <h4 className="text-sm font-bold text-gray-900">
+                                  Schedule of Irish VAT Rates & Turnover Analysis
+                                </h4>
+                                <p className="text-xs text-gray-500">
+                                  Breakdown of turnover across Irish statutory rate categories
+                                </p>
+                              </div>
+                              <span className="text-xs font-semibold px-2 py-0.5 rounded bg-gray-100 text-gray-700 border border-gray-200">
+                                Rate Band Analysis
+                              </span>
+                            </div>
+                            <div className="overflow-x-auto border border-gray-200 rounded-lg">
+                              <table className="w-full text-xs text-left">
+                                <thead className="bg-gray-50 text-gray-700 font-semibold border-b border-gray-200">
+                                  <tr>
+                                    <th className="py-2.5 px-3">Rate Band Description</th>
+                                    <th className="py-2.5 px-3">Statutory Rate</th>
+                                    <th className="py-2.5 px-3 text-right">Net Turnover</th>
+                                    <th className="py-2.5 px-3 text-right">VAT Amount (Box T1)</th>
+                                    <th className="py-2.5 px-3 text-right">Gross Turnover</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-100">
+                                  <tr>
+                                    <td className="py-2.5 px-3 font-medium text-gray-800">Standard Rate Supplies</td>
+                                    <td className="py-2.5 px-3 text-gray-600 font-medium">23.0%</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(vatData.intake.rateSchedule.standard23.netTurnover, 'EUR')}</td>
+                                    <td className="py-2.5 px-3 text-right font-semibold text-gray-900">{fmtCurr(vatData.intake.rateSchedule.standard23.vatAmount, 'EUR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(vatData.intake.rateSchedule.standard23.grossAmount, 'EUR')}</td>
+                                  </tr>
+                                  <tr>
+                                    <td className="py-2.5 px-3 font-medium text-gray-800">Reduced Rate Supplies</td>
+                                    <td className="py-2.5 px-3 text-gray-600 font-medium">13.5%</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(vatData.intake.rateSchedule.reduced135.netTurnover, 'EUR')}</td>
+                                    <td className="py-2.5 px-3 text-right font-semibold text-gray-900">{fmtCurr(vatData.intake.rateSchedule.reduced135.vatAmount, 'EUR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(vatData.intake.rateSchedule.reduced135.grossAmount, 'EUR')}</td>
+                                  </tr>
+                                  <tr>
+                                    <td className="py-2.5 px-3 font-medium text-gray-800">Second Reduced Rate Supplies</td>
+                                    <td className="py-2.5 px-3 text-gray-600 font-medium">9.0%</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(vatData.intake.rateSchedule.secondReduced9.netTurnover, 'EUR')}</td>
+                                    <td className="py-2.5 px-3 text-right font-semibold text-gray-900">{fmtCurr(vatData.intake.rateSchedule.secondReduced9.vatAmount, 'EUR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(vatData.intake.rateSchedule.secondReduced9.grossAmount, 'EUR')}</td>
+                                  </tr>
+                                  <tr>
+                                    <td className="py-2.5 px-3 font-medium text-gray-800">Zero-Rated Supplies (Intra-EU / Exports)</td>
+                                    <td className="py-2.5 px-3 text-gray-600 font-medium">0.0%</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(vatData.intake.rateSchedule.zeroRated.netTurnover, 'EUR')}</td>
+                                    <td className="py-2.5 px-3 text-right font-semibold text-gray-900">{fmtCurr(0, 'EUR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(vatData.intake.rateSchedule.zeroRated.grossAmount, 'EUR')}</td>
+                                  </tr>
+                                  <tr>
+                                    <td className="py-2.5 px-3 font-medium text-gray-800">Exempt Turnover</td>
+                                    <td className="py-2.5 px-3 text-gray-600 font-medium">Exempt</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(vatData.intake.rateSchedule.exempt.netTurnover, 'EUR')}</td>
+                                    <td className="py-2.5 px-3 text-right font-semibold text-gray-900">{fmtCurr(0, 'EUR')}</td>
+                                    <td className="py-2.5 px-3 text-right">{fmtCurr(vatData.intake.rateSchedule.exempt.grossAmount, 'EUR')}</td>
+                                  </tr>
+                                  <tr className="bg-emerald-50/70 font-bold text-emerald-900 border-t-2 border-emerald-200">
+                                    <td className="py-3 px-3">Total Turnover & Box T1 Output VAT</td>
+                                    <td className="py-3 px-3">All Bands</td>
+                                    <td className="py-3 px-3 text-right">{fmtCurr(vatData.intake.netTurnover, 'EUR')}</td>
+                                    <td className="py-3 px-3 text-right text-emerald-700 text-sm">{fmtCurr(vatData.intake.boxT1, 'EUR')}</td>
+                                    <td className="py-3 px-3 text-right">{fmtCurr(vatData.intake.grossTurnover, 'EUR')}</td>
+                                  </tr>
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Sub-View: Outward Sales Register (Invoices) */}
+                      {taxTabRegister === 'intake' && (
+                        <div className="space-y-4">
+                          <div className="flex items-center justify-between">
+                            <h4 className="text-sm font-bold text-gray-800">
+                              Outward VAT Sales Invoices Audit Trail ({vatData.intake.items.length} Invoices)
+                            </h4>
+                            <span className="text-xs text-gray-500">Reconciled with Box T1</span>
+                          </div>
+                          <div className="overflow-x-auto border border-gray-200 rounded-lg">
+                            <table className="w-full text-xs text-left">
+                              <thead className="bg-gray-50 text-gray-700 font-semibold border-b border-gray-200">
+                                <tr>
+                                  <th className="py-2 px-3">Date</th>
+                                  <th className="py-2 px-3">Invoice No.</th>
+                                  <th className="py-2 px-3">Customer / Client</th>
+                                  <th className="py-2 px-3">VAT Reg No.</th>
+                                  <th className="py-2 px-3">Territory</th>
+                                  <th className="py-2 px-3">VAT Rate</th>
+                                  <th className="py-2 px-3 text-right">Net Amount</th>
+                                  <th className="py-2 px-3 text-right">VAT (Box T1)</th>
+                                  <th className="py-2 px-3 text-right">Gross Amount</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-gray-100">
+                                {vatData.intake.items.length === 0 ? (
+                                  <tr>
+                                    <td colSpan={9} className="py-8 text-center text-gray-400">
+                                      No outward sales invoices recorded in this period.
+                                    </td>
+                                  </tr>
+                                ) : (
+                                  vatData.intake.items.map((item) => (
+                                    <tr key={item.id} className="hover:bg-gray-50/80">
+                                      <td className="py-2 px-3 whitespace-nowrap">{formatDate(item.date, true)}</td>
+                                      <td className="py-2 px-3 font-medium text-gray-900">{item.reference_number}</td>
+                                      <td className="py-2 px-3 font-medium text-gray-800">{item.customer_name}</td>
+                                      <td className="py-2 px-3 text-gray-500">{item.vat_number || 'Unregistered'}</td>
+                                      <td className="py-2 px-3">
+                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                          item.destination_type === 'domestic'
+                                            ? 'bg-blue-100 text-blue-700'
+                                            : item.destination_type === 'intra-eu'
+                                            ? 'bg-emerald-100 text-emerald-700'
+                                            : 'bg-amber-100 text-amber-700'
+                                        }`}>
+                                          {item.destination_type === 'domestic' ? 'IE' : item.destination_type === 'intra-eu' ? 'EU' : 'Export'}
+                                        </span>
+                                      </td>
+                                      <td className="py-2 px-3 text-gray-600">{item.rate_percentage}%</td>
+                                      <td className="py-2 px-3 text-right">{fmtCurr(item.net_amount, 'EUR')}</td>
+                                      <td className="py-2 px-3 text-right font-semibold text-gray-900">{fmtCurr(item.vat_amount, 'EUR')}</td>
+                                      <td className="py-2 px-3 text-right">{fmtCurr(item.gross_amount, 'EUR')}</td>
+                                    </tr>
+                                  ))
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Sub-View: Inward Purchases Register (Expenses) */}
+                      {taxTabRegister === 'outgoing' && (
+                        <div className="space-y-4">
+                          <div className="flex items-center justify-between">
+                            <h4 className="text-sm font-bold text-gray-800">
+                              Inward Deductible VAT Purchases Audit Trail ({vatData.outgoing.items.length} Inward Items)
+                            </h4>
+                            <span className="text-xs text-gray-500">Reconciled with Box T2</span>
+                          </div>
+                          <div className="overflow-x-auto border border-gray-200 rounded-lg">
+                            <table className="w-full text-xs text-left">
+                              <thead className="bg-gray-50 text-gray-700 font-semibold border-b border-gray-200">
+                                <tr>
+                                  <th className="py-2 px-3">Date</th>
+                                  <th className="py-2 px-3">Expense No.</th>
+                                  <th className="py-2 px-3">Vendor / Supplier</th>
+                                  <th className="py-2 px-3">Category</th>
+                                  <th className="py-2 px-3">Origin</th>
+                                  <th className="py-2 px-3 text-right">Net Deductible</th>
+                                  <th className="py-2 px-3 text-right">VAT (Box T2)</th>
+                                  <th className="py-2 px-3 text-right">Gross Spend</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-gray-100">
+                                {vatData.outgoing.items.length === 0 ? (
+                                  <tr>
+                                    <td colSpan={8} className="py-8 text-center text-gray-400">
+                                      No inward deductible purchases recorded in this period.
+                                    </td>
+                                  </tr>
+                                ) : (
+                                  vatData.outgoing.items.map((item) => (
+                                    <tr key={item.id} className="hover:bg-gray-50/80">
+                                      <td className="py-2 px-3 whitespace-nowrap">{formatDate(item.date, true)}</td>
+                                      <td className="py-2 px-3 font-medium text-gray-900">{item.reference_number}</td>
+                                      <td className="py-2 px-3 font-medium text-gray-800">{item.vendor_name}</td>
+                                      <td className="py-2 px-3 text-gray-500">{item.category}</td>
+                                      <td className="py-2 px-3">
+                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-100 text-gray-700">
+                                          {item.origin_type === 'domestic' ? 'IE' : item.origin_type}
+                                        </span>
+                                      </td>
+                                      <td className="py-2 px-3 text-right">{fmtCurr(item.net_amount, 'EUR')}</td>
+                                      <td className="py-2 px-3 text-right font-semibold text-green-700">{fmtCurr(item.vat_amount, 'EUR')}</td>
+                                      <td className="py-2 px-3 text-right">{fmtCurr(item.gross_amount, 'EUR')}</td>
+                                    </tr>
+                                  ))
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Statutory Legal Footer */}
+                  <div className="bg-gray-50 border border-gray-200 rounded-lg p-3.5 text-xs text-gray-600 flex items-start gap-3">
+                    <ShieldCheck className="w-5 h-5 text-emerald-600 mt-0.5 flex-shrink-0" />
+                    <div>
+                      <p className="font-semibold text-gray-900">
+                        Irish Statutory Compliance &mdash; Value-Added Tax Consolidation Act 2010 (VATCA 2010)
+                      </p>
+                      <p className="mt-0.5 text-gray-500">
+                        Form VAT 3 return prepared for submission to the Revenue Commissioners Ireland under Section 76 of the VAT Consolidation Act 2010. Registered VAT No: {companySettings?.vat_number || vatData.companySettings.vat_number || 'IE3948210AH'}, CRO No: {companySettings?.cro_number || vatData.companySettings.cro_number || '748192'}. Retain all accounting records and invoices for a minimum statutory period of six years under Section 84 of the Act.
                       </p>
                     </div>
                   </div>
@@ -1317,6 +2543,38 @@ const FinanceManagement: React.FC = () => {
       </div>
 
       <ConfirmDialog {...dialogProps} />
+
+      {/* PDF In-App Document Preview Modal */}
+      <DocumentPreviewModal
+        isOpen={showPreviewModal}
+        onClose={() => {
+          setShowPreviewModal(false);
+          if (previewUrl) {
+            URL.revokeObjectURL(previewUrl);
+            setPreviewUrl(null);
+          }
+        }}
+        title={
+          activeView === 'vat'
+            ? `Revenue Ireland Form VAT 3 Statutory Return — ${getPeriodLabel()}`
+            : activeView === 'gst'
+            ? `Form GSTR-3B Statutory Tax Return — ${getPeriodLabel()}`
+            : `${isIrishEntity ? 'Profit & Loss Account' : 'Financial Statement'} — ${getPeriodLabel()}`
+        }
+        fileName={previewFilename}
+        previewUrl={previewUrl}
+        mimeType="application/pdf"
+        onDownload={() => {
+          if (previewUrl) {
+            const a = document.createElement('a');
+            a.href = previewUrl;
+            a.download = previewFilename || 'Financial_Report.pdf';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+          }
+        }}
+      />
     </div>
   );
 };

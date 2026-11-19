@@ -1,6 +1,6 @@
 # Project Memory — KDADKS Website
 
-> Auto-updated by AI agent after every implementation. Last updated: 2026-09-25 (later, later, later) BST
+> Auto-updated by AI agent after every implementation. Last updated: 2026-11-19 (Added comprehensive mobile responsiveness, multi-resolution layout scaling, off-canvas navigation drawer, and isolated horizontal table scrolling across Admin Portal)
 
 A comprehensive knowledge base for the KDADKS website codebase. This file serves as a single source of truth for project architecture, conventions, patterns, menu structures, and key implementation details.
 
@@ -100,12 +100,28 @@ Key utility functions in `src/utils/taxUtils.ts`:
 ### Admin Dashboard Shell & Navigation Options
 
 `src/components/admin/SimpleAdminDashboard.tsx` is the central admin shell:
-- Sidebar navigation with **11 collapsible sections**:
+- **Responsive Navigation Architecture (Multi-Resolution Support):**
+  - **Mobile & Tablet (< 1024px / `< lg`):** Off-canvas slide-over drawer (`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-gray-900 shadow-2xl transition-transform duration-300`) with semi-transparent backdrop overlay (`fixed inset-0 bg-gray-900/50 backdrop-blur-xs z-40 lg:hidden`). Includes top brand header with dedicated `X` close button, automatic drawer dismissal on route changes (`location.pathname`), body scroll locking (`document.body.style.overflow = 'hidden'`) while open, and `Escape` key listener.
+  - **Desktop & Ultrawide (>= 1024px / `lg:flex`):** Persistent, collapsible sidebar (`w-64` expanded, `w-20` collapsed) with bottom collapse/expand toggle button.
+  - **Shared Nav & Footer Renderers:** `renderSidebarNav(isMobile)` and `renderSidebarFooter(isMobile)` cleanly render all 11 navigation sections and user footer controls across both drawer and desktop sidebar with zero code duplication.
+- **Responsive Top Header:**
+  - Sticky header (`sticky top-0 z-30 bg-white border-b border-gray-200 min-h-16 py-2 px-3 sm:px-6`) with mobile hamburger button (`lg:hidden`).
+  - View title dynamically truncates on narrow viewports (`min-w-0 flex-1 truncate font-semibold text-gray-900 text-base sm:text-xl`).
+  - Flexible `CompanySelector`: handles narrow screens via `truncate`, `min-w-0`, and responsive hiding of the "Default" badge (`hidden sm:inline-flex`) to avoid pushing header controls off-screen.
+- **Main Viewport & Layout Scaling:**
+  - Main container uses `flex-1 min-w-0 flex flex-col min-h-screen bg-gray-100` and `<main className="p-3 sm:p-4 md:p-6 flex-1 min-w-0 overflow-y-auto">`, strictly containing child elements and preventing horizontal viewport wobble.
+  - Dashboard Overview KPIs: Responsive grid (`grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6`).
+  - Dashboard Quick Actions: Multi-column responsive grid (`grid-cols-2 xs:grid-cols-3 sm:grid-cols-4 lg:grid-cols-8 gap-3 sm:gap-4`).
+- **Module-Level Responsiveness Across Admin Features:**
+  - **Horizontal Table Scrolling:** Wrapped data tables in isolated `overflow-x-auto` containers with clean styling across `QuoteManagement`, `ContractManagement`, `InvoiceManagement`, `EmploymentDocuments` (employees, salary slips, documents), `LeaveManagement` (applications, balances), `AttendanceManagement` (holidays, records), and `TDSReport`.
+  - **Responsive Tab Navigation:** Configured horizontal scrolling tabs (`overflow-x-auto scrollbar-none py-1`) across `InvoiceManagement`, `PaymentManagement`, `QuoteManagement`, `ContractManagement`, `LeaveManagement`, `AttendanceManagement`, `EmploymentDocuments`.
+  - **Responsive Action Bars & Filters:** Converted top headers, filter bars, and action buttons to `flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 sm:gap-4 flex-wrap` across `Announcements`, `RateCardManagement`, `InvoiceSettings`, `CreateInvoice`, `EditInvoice`, `PaymentManagement`, etc.
+- **Sidebar navigation with 11 collapsible sections:**
   1. **Sales** (`openSections.sales`): Leads, Opportunities, Quotes, Contracts
   2. **Customers** (`openSections.customers`): Customers, Customer 360 Hub
   3. **Catalog & Pricing** (`openSections.catalog`): Products, Rate Cards
   4. **Billing & Revenue** (`openSections.billing`): Subscriptions, Invoices, Payments
-  5. **Finance** (`openSections.finance`): Finance Reports, Income, Expenses
+  5. **Finance** (`openSections.finance`): Finance Reports, GST Return (GSTR-3B) (India), VAT Return (VAT 3) (Ireland), Income, Expenses
   6. **HR & Operations** (`openSections.hr`): Employees & Docs, Attendance, Leave Management, Compensation, Reviews & Feedback, Settlement, TDS Report, Policies & SOPs
   7. **Service Desk** (`openSections.servicedesk`): Support Triage Desk
   8. **Communication** (`openSections.communication`): Announcements
@@ -156,6 +172,8 @@ Key utility functions in `src/utils/taxUtils.ts`:
 | `/admin/expenses`             | `ExpenseManagement`      | Admin Auth        | Expense management |
 | `/admin/income`               | `IncomeManagement`       | Admin Auth        | Non-invoice income recording |
 | `/admin/finance`              | `FinanceManagement`      | Admin Auth        | Finance reports & P&L health |
+| `/admin/finance/gst` / `/admin/gst` | `FinanceManagement` (`gst`) | Admin Auth  | Form GSTR-3B Indian statutory GST return |
+| `/admin/finance/vat` / `/admin/vat` | `FinanceManagement` (`vat`) | Admin Auth  | Form VAT 3 Irish statutory VAT return |
 | `/admin/settings`             | `InvoiceSettings`        | Admin Auth        | Organization & invoice settings |
 | `/admin/roles` / `/admin/users`| `RoleManagement`        | Admin Auth        | RBAC Roles, User assignments & audit logs |
 | `/admin/hr/employees`         | `EmploymentDocuments`    | Admin Auth        | Employee directory & document manager |
@@ -1152,6 +1170,172 @@ The **HR Policy & SOP Management System** provides enterprise-grade policy lifec
 - **Security Headers:** X-Frame-Options, X-XSS-Protection, CSP, HSTS, Referrer-Policy, Permissions-Policy
 - **Scheduled Functions:** Password expiry check (daily 9 AM IST), subscription invoice generation (monthly)
 - **Email API Redirect:** `/api/send-email` → `/.netlify/functions/send-email`
+
+---
+
+## 13. Finance Reports PDF & Multi-Country Financial Law Alignment (`/admin/finance`)
+
+### Overview & Problem Statement
+In `/admin/finance` (Reports tab), PDF preview and download previously suffered from severe alignment corruption:
+- `contentWidth` was erroneously computed as `pageWidth - leftMargin - rightMargin`, which evaluated to `0mm` because `rightMargin` in `PDFBrandingUtils.getStandardDimensions()` is the right border X-coordinate (`195mm`).
+- Right-aligned text positions were calculated as `pageWidth - rightMargin - 8`, which evaluated to `7mm` on the far-left edge, causing amounts, metrics, and totals to be severely cut off off the page and overlap left-aligned labels.
+- The financial period and report layout were strictly hardcoded to Indian FY conventions (April–March) and lacked support for entity jurisdiction formats (e.g., Irish Financial Law).
+
+### Architecture & Key Changes
+
+1. **Finance Types Definition (`src/types/finance.ts`)**:
+   - Centralizes types `FinancialSummary`, `FinancialHealth`, `FinancialTransaction`, `FinancialPeriod`, `ManualTransaction`, `CreateTransactionData`, `IncomeCategory`, and `FinanceReportPDFOptions`.
+   - Extends type definitions with complete statutory tax reporting models:
+     - **Indian GST (GSTR-3B):** `GSTReportSummary`, `GSTReportItem`, `GSTTable31Supplies`, `GSTTable4ITC`, `GSTTable61Payment`, `GSTReportPDFOptions`.
+     - **Irish VAT (Revenue VAT 3):** `VATReportSummary`, `VATSaleItem`, `VATPurchaseItem`, `VATRateScheduleItem`, `VATStatisticalBoxes`, `VATReportPDFOptions`.
+   - Re-exported from `src/services/financeService.ts` for clean backward compatibility.
+
+2. **Dedicated Corporate PDF Generator (`src/utils/financeReportPDFGenerator.ts`)**:
+   - **Corrected PDF Geometry:** Printable content width `contentWidth = rightMargin - leftMargin = 180mm` (15mm to 195mm), with right-aligned text anchored at `rightMargin - 5 = 190mm` and dividing rules spanning full 180mm.
+   - **Safe Font Currency Formatting (`fmtPdfCurr`):** Uses ASCII/clean localized text formatting (`EUR 1,234.56` / `INR 1,23,456.00`) to prevent font corruption and garbled Unicode glyphs (e.g. `₹` rendering as `â‚¹` in standard jsPDF Helvetica).
+   - **Multi-Page Handling & Footers:** Automatic page breaking, re-drawn transaction table headers, alternating row striping, running page numbers (`Page X of Y`), and statutory legal footnotes.
+
+3. **Multi-Country Financial Law Formats**:
+   - **Irish Entity (IRL):** Formats management accounts under the **Irish Companies Act 2014 & FRS 102**.
+     - Title: **Profit and Loss Account**
+     - Section Headers: *1. TURNOVER & OPERATING INCOME*, *2. CAPITAL INJECTIONS & EQUITY RESERVE*, *3. EXPENDITURE & OPERATING CHARGES*, *PROFIT / (LOSS) ON ORDINARY ACTIVITIES BEFORE TAXATION*.
+     - Company Identifiers: CRO Number (Companies Registration Office, Section 151 Companies Act 2014) and VAT Number.
+     - Period & Dates: Defaults to calendar year accounting periods (Jan 1 to Dec 31) and `en-IE` date formatting with EUR (`€`) currency.
+     - Statutory Note: Cites Part 6 of the Companies Act 2014 and FRS 102 compliance.
+   - **Indian Entity (IND):** Formats statutory financial statements under **Schedule III of the Companies Act, 2013 & Ind AS**.
+     - Title: **Statement of Profit and Loss**
+     - Section Headers: *I. REVENUE FROM OPERATIONS & OTHER INCOME*, *CAPITAL RECEIPTS & EQUITY CONTRIBUTION*, *II. EXPENSES & OPERATIONAL OUTFLOWS*, *III. PROFIT / (LOSS) BEFORE TAX (I - II)*.
+     - Company Identifiers: CIN (Corporate Identity Number, Section 12(3)(c) Companies Act 2013), GSTIN, and PAN.
+     - Period & Dates: Defaults to Indian Financial Year (April 1 to March 31) and `en-IN` date formatting with INR (`₹`) currency.
+     - Statutory Note: Cites Schedule III of the Companies Act, 2013 and applicable Indian Accounting Standards (Ind AS).
+
+4. **In-App PDF Preview (`DocumentPreviewModal`)**:
+   - Integrated `DocumentPreviewModal` into `FinanceManagement.tsx` so clicking **Preview PDF** displays the generated PDF in an interactive in-app modal with zooming and download capabilities, preventing popup-blocker issues while retaining download as `Financial_Report_IRL_...pdf` or `Financial_Report_IND_...pdf`.
+
+---
+
+## 14. Statutory GST (India GSTR-3B) & VAT (Ireland VAT 3) Reporting System (`/admin/finance`)
+
+### Overview & Architecture
+Under `/admin/finance`, statutory tax reporting is implemented as an entity-adaptive separate tab that dynamically appears based on the active company context:
+- **Indian Entity Selection:** Displays the **GST Reporting (GSTR-3B)** tab adhering to Indian Law (*Central Goods and Services Tax Act, 2017 & Rule 61(5)*).
+- **Irish Entity Selection:** Displays the **VAT Reporting (VAT 3)** tab adhering to Irish Law (*Value-Added Tax Consolidation Act 2010 & Revenue Ireland VAT 3 format*).
+- Both reports calculate statutory Intake, Outgoing, and Overall Due, provide on-screen statutory return tables and registers, and support official PDF preview and download.
+
+### 1. Indian GST Reporting Engine (`financeService.getGSTReport`)
+- **Intake (Output Tax Liability / Outward Supplies):**
+  - Queries `invoices` and `manual_transactions` (`type = 'income'`) in the selected date range.
+  - Determines place of supply and jurisdiction:
+    - Intra-State (Customer state === Company state): Splits tax evenly into **Central Tax (CGST 50%)** and **State/UT Tax (SGST 50%)**.
+    - Inter-State (Customer state !== Company state): Assigns 100% tax to **Integrated Tax (IGST)**.
+    - Export / SEZ: Categorized under Table 3.1(b) Zero-Rated supplies.
+  - Populates official **GSTR-3B Table 3.1** (3.1(a) Outward taxable supplies, 3.1(b) Zero-rated supplies, 3.1(c) Nil-rated/exempt, 3.1(d) Inward reverse charge).
+- **Outgoing (Eligible Input Tax Credit / Inward Purchases):**
+  - Queries `expenses` and `manual_transactions` (`type = 'expense'`).
+  - Evaluates vendor GSTIN state code vs company state to categorize into Intra-State (CGST + SGST) or Inter-State (IGST).
+  - Populates official **GSTR-3B Table 4** (Table 4(A)(5) All other ITC, Table 4(A)(2) Import of services, Table 4(B) ITC Reversed, Table 4(C) Net Eligible ITC).
+- **Overall Due & Settlement (Table 6.1 Payment of Tax):**
+  - Performs statutory cross-utilization of ITC against output tax liability per tax head (IGST, CGST, SGST).
+  - If Output Tax > Net ITC: Computes **Net Tax Payable in Cash** via Electronic Cash Ledger.
+  - If Net ITC > Output Tax: Computes **Net ITC Balance Carried Forward** via Electronic Credit Ledger.
+  - Computes statutory filing deadline: **20th of the subsequent month**.
+- **Dedicated GSTR-3B PDF Generator (`src/utils/gstReportPDFGenerator.ts`):**
+  - Produces official Form GSTR-3B summary tax return PDF with Table 3.1, Table 4, Table 6.1, Outward Invoices Register (Schedule A), Inward Purchase Vouchers Register (Schedule B), and legal verification statement under the Central Goods and Services Tax Act, 2017.
+
+### 2. Irish VAT Reporting Engine (`financeService.getVATReport`)
+- **Intake (Box T1 - VAT on Sales / Outward Turnover):**
+  - Queries `invoices` and `manual_transactions` (`type = 'income'`).
+  - Evaluates customer country code (IE vs EU member state vs Non-EU export).
+  - Categorizes turnover and VAT into statutory rate bands:
+    - **Standard Rate (23%):** Standard supplies of professional consulting and goods.
+    - **Reduced Rate (13.5%):** Properties and applicable reduced services.
+    - **Second Reduced Rate (9%):** Hospitality, printed matter/ebooks.
+    - **Zero-Rated (0%):** Intra-EU qualifying supplies (s.56) and non-EU exports.
+    - **Exempt:** Statutory exempt turnover.
+  - Output VAT on sales constitutes **Box T1**.
+- **Outgoing (Box T2 - VAT on Purchases / Allowable Deductible Input VAT):**
+  - Queries business expenses and inward purchases.
+  - Computes allowable input VAT deductible for business purposes under Section 59 of the Value-Added Tax Consolidation Act 2010 as **Box T2**.
+- **Overall Due & Settlement (Box T3 / Box T4):**
+  - **Box T3 (Net VAT Payable to Revenue):** Declared when Box T1 > Box T2 (`T1 - T2`). Remittance due via Revenue Online Service (ROS).
+  - **Box T4 (Net VAT Repayable by Revenue):** Declared when Box T2 > Box T1 (`T2 - T1`). Repayment claimable from Revenue Commissioners under s.99.
+  - Computes filing deadlines: **19th of the following month (paper)** and **23rd of the following month (ROS online)**.
+- **Intra-EU Statistical Declarations:**
+  - **Box E1:** Intra-EU Dispatches of Goods.
+  - **Box E2:** Intra-EU Arrivals of Goods.
+  - **Box ES1:** Intra-EU Supplies of Services (VIES declaration).
+  - **Box ES2:** Intra-EU Purchases of Services (Reverse Charge).
+- **Dedicated Revenue VAT 3 PDF Generator (`src/utils/vatReportPDFGenerator.ts`):**
+  - Produces official Revenue Ireland Form VAT 3 return PDF with Boxes T1..T4, E1..ES2, VAT Rate Analysis Schedule, Outward Invoices Audit Trail, Inward Deductible Purchases Audit Trail, and legal declaration under the Value-Added Tax Consolidation Act 2010.
+- **Database Schema & PostgREST 42703 Column Fix (`column customers_1.vat_number does not exist`):**
+  - Fixed Supabase PostgREST query in `financeService.getIrishVAT3Report`: replaced non-existent `vat_number` column in `customers(...)` select with `gstin`, which is the universal multi-country tax registration column used across the KDADKS codebase for customers (storing VAT Numbers in IE/UK/EU, GSTIN in India, EIN in USA).
+  - Mapped customer VAT Number safely in sales items: `vat_number: cust?.vat_number || cust?.gstin || undefined`.
+  - Updated `Customer` interface in `src/types/invoice.ts` with optional `vat_number?: string;` and `cro_number?: string;`.
+  - Added migration `database/migrations/045_add_vat_cro_to_customers.sql` for optional future dedicated VAT/CRO column additions to `public.customers`.
+  - Hardened Irish company settings lookup in `getIrishVAT3Report` to use `country:countries(*)` with safe in-memory fallback evaluation instead of querying an unindexed/non-existent `country_code` column on `company_settings`.
+- **Database Schema & PostgREST 42703 Fix (`column company_settings.country_code does not exist`):**
+  - **Root Cause:** PostgREST query `SELECT id, is_default, country_code FROM company_settings WHERE is_active = $1` was failing with SQLSTATE 42703 because `company_settings` does not possess a `country_code` column (it uses `country_id` referencing the `countries` relation).
+  - **Remediation in `src/services/expenseService.ts`:**
+    - Updated `getExpenses`, `createExpense`, and `getExpenseStats` to query `.select('id, is_default, country:countries(code)')`.
+    - Added entity country resolution checking `country.code` (e.g. `'IN'` or `'IND'`), handles both array and object formats from PostgREST joins, and checks `is_default`.
+  - **Remediation in `src/services/financeService.ts`:**
+    - Updated `getIndianCompanyId()` to query `.select('id, is_default, country:countries(code)')` and safely extract `country.code`.
+    - Replaced `country:country_id(*)` with `country:countries(*)` in `getGSTReport()` and `getVATReport()` company settings lookup.
+    - Replaced `country:country_id (code, name)` with `country:countries (code, name)` in invoice customers join.
+
+### 3. UI Tab Navigation, Dedicated Routes & Sidebar Integration (`FinanceManagement.tsx` & `SimpleAdminDashboard.tsx`)
+- **Dedicated Statutory Routes:**
+  - GST Reporting: `/admin/finance/gst` and shortcut `/admin/gst`.
+  - VAT Reporting: `/admin/finance/vat` and shortcut `/admin/vat`.
+  - General Finance: `/admin/finance`.
+- **Sidebar Integration:**
+  - Displays dynamic entry under `Finance` section in `SimpleAdminDashboard.tsx`:
+    - Shows **GST Return (GSTR-3B)** (`/admin/finance/gst`) for Indian entities.
+    - Shows **VAT Return (VAT 3)** (`/admin/finance/vat`) for Irish entities.
+- **Bi-directional Routing & State Synchronization:**
+  - Accessing the route directly via browser URL bar mounts `FinanceManagement` with the corresponding statutory return tab active (`initialTab="gst"` or `initialTab="vat"`).
+  - Clicking tabs inside `FinanceManagement` invokes `handleTabChange` which pushes the corresponding route (`/admin/finance/gst`, `/admin/finance/vat`, or `/admin/finance`) into `window.history`, synchronizing the URL.
+  - Switching company context across jurisdictions while on a statutory tax route automatically redirects between `/admin/finance/gst` and `/admin/finance/vat` via `navigate(..., { replace: true })`.
+- Tab bar dynamically adapts:
+  - If `isIrishEntity`: Renders `Dashboard`, `All Transactions`, `P&L Reports (Irish Law)`, and `VAT Reporting (VAT 3)`.
+  - If `!isIrishEntity`: Renders `Dashboard`, `All Transactions`, `P&L Reports (Indian Law)`, and `GST Reporting (GSTR-3B)`.
+- Sub-tab toggling inside the tax views allows switching between Statutory Return Tables and itemized Transaction Registers with full audit transparency.
+- **Preview & Download Modals:** Fully connected to `DocumentPreviewModal` with in-app zooming, vector rendering, and direct download.
+
+### 4. PDF Branding Header & Footer Margin Overlap Elimination
+- **Root Cause of Text Overlap:** In `financeReportPDFGenerator.ts`, `gstReportPDFGenerator.ts`, and `vatReportPDFGenerator.ts`, page number text was originally rendered at fixed vertical positions (`pageHeight - 7mm` = ~290mm). When custom company branding footer images were rendered (`footer_image_data`), the footer image typically spanned from `~265mm-272mm` down to `297mm`, resulting in the page number text overlapping directly on the footer image graphics.
+- **Solution (`pdfBrandingUtils.ts`):**
+  - Updated `PDFBrandingUtils.addFooterImage` and `PDFBrandingUtils.applyBranding` to calculate and return `footerStartY` (`footerY`).
+  - Generators dynamically position page numbers at `brandingResult.footerStartY ? brandingResult.footerStartY - 3 : pageHeight - 8`.
+  - Content bottom margins are bounded to `(pageHeight - brandingResult.footerStartY) + 8` when a footer image is present, guaranteeing complete separation between tabular content, page number captions, and branding imagery across all PDF outputs.
+
+### 5. Income Tax Split & Statutory Tax Reporting Alignment (`/admin/finance`, `/admin/finance/gst`, `/admin/finance/vat`)
+- **Root Cause Analysis:**
+  1. In `financeService.getIncomeData` and `getIncomeDataFallback`, invoice payments were recording `tax_amount: 0` and setting `net_amount: actualAmount` (which included tax). Consequently, `getFinancialSummary` summed `net_amount` into `invoiceIncome`, inflating revenue with output tax and distorting P&L net profit margins.
+  2. On `/admin/finance`, there was no display of tax amounts collected on sales, and the "All Transactions" table only rendered a single `Amount` column displaying gross values.
+  3. In `getGSTReport` and `getVATReport`, the statutory queries were strictly filtering by `invoice_date` within the selected period. Any invoices paid within the period (via `payments.payment_date`) whose issuance dates fell outside the period were omitted, leading to ₹0.00 / €0.00 tax outputs on `/admin/finance/gst` and `/admin/finance/vat`.
+  4. If `tax_amount` on an invoice record was missing/null or 0 despite `total_amount > subtotal`, tax fell back to 0 instead of deriving the tax from line totals or `total_amount - subtotal`.
+- **Key Enhancements Implemented:**
+  1. **Accurate Net Revenue & Tax Split (`financeService.getIncomeData` & `getIncomeDataFallback`):**
+     - Extracts `totalInv`, `taxInv`, and `subtotalInv` for each invoice. If `taxInv` is 0 but `totalInv > subtotalInv`, it calculates the tax difference.
+     - For full payments, assigns exact `taxInv` and `subtotalInv`. For partial payments, computes proportional tax and net revenue.
+     - Sets `gross_amount: actualAmount`, `tax_amount: actualTax`, and `net_amount: actualNet`.
+  2. **Statutory P&L Summary & Tax Liabilities (`financeService.getFinancialSummary`):**
+     - Computes true net revenue for `invoiceIncome` and `totalIncome`.
+     - Separates `invoiceTax`, `manualTax`, and `totalTax` into `summary.income.tax`.
+     - Calculates gross cash inflow (`summary.income.gross`), expense tax/ITC (`summary.expenses.tax`), and `taxLiability: { outputTax, inputTax, netTaxPayable }`.
+     - Directs cash flow inflow to `grossIncome` while keeping P&L `netProfit` strictly based on Net Revenue.
+  3. **GST & VAT Reporting Alignment (`getGSTReport` & `getVATReport`):**
+     - Captures invoices with `invoice_date` in range AND invoices with payments received in range (`payment_date`), deduplicated by invoice ID.
+     - Implements multi-tier tax fallback: `inr_tax_amount || tax_amount || (total - subtotal) || line_items.tax_amount || (line_total * tax_rate)`.
+     - Evaluates expenses by both `expense_date` and `payment_date` to ensure eligible ITC is fully accounted for.
+     - Hardened entity filtering across Indian and Irish companies.
+  4. **Dashboard & UI Enhancements (`FinanceManagement.tsx`):**
+     - **Period Summary Cards:** Upgraded to 5 cards: Period Income (Net), Tax Collected (GST/VAT) with Net Due subtext, Period Expenses, Net Profit (P&L), and MoM Growth.
+     - **Income Breakdown Card:** Renders Net revenue items, a dedicated "Tax Collected (GST/VAT)" row, Total Net Revenue, and Gross Operating Inflow.
+     - **All Transactions Table:** Expanded to 8 columns: `Date`, `Reference`, `Description`, `Type`, `Source`, `Net Amount`, `Tax`, and `Gross Total`.
+     - **P&L Statement:** Explicitly displays Revenue from Operations (Net of Tax), Statutory Tax Collected, and Gross Operating Inflow.
+     - **PDF Reports:** Updated `financeReportPDFGenerator.ts` to disclose statutory tax collected and gross cash inflow.
 
 ---
 

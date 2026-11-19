@@ -16,6 +16,12 @@ export interface PDFDimensions {
   bottomMargin: number;
 }
 
+export interface PDFBrandingResult {
+  contentStartY: number;
+  contentEndY: number;
+  footerStartY?: number;
+}
+
 /**
  * Utility class for integrating branding images into PDF invoices
  */
@@ -85,7 +91,7 @@ export class PDFBrandingUtils {
     pdf: jsPDF, 
     footerImageData: string, 
     dimensions: PDFDimensions
-  ): Promise<number> {
+  ): Promise<{ contentEndY: number; footerY: number }> {
     try {
       const { pageWidth, pageHeight } = dimensions;
       
@@ -150,12 +156,18 @@ export class PDFBrandingUtils {
       console.log(`Footer Y position: ${footerY.toFixed(1)}mm`);
       console.log(`Content end Y (after gap): ${(footerY - footerTextGap).toFixed(1)}mm`);
       
-      // Return Y position where content should end (gap above footer image)
-      return footerY - footerTextGap;
+      // Return Y position where content should end (gap above footer image) along with the footer Y position
+      return {
+        contentEndY: footerY - footerTextGap,
+        footerY
+      };
       
     } catch (error) {
       console.error('Failed to add footer image:', error);
-      return dimensions.pageHeight - 20; // Return default bottom margin if image fails
+      return {
+        contentEndY: dimensions.pageHeight - 20,
+        footerY: dimensions.pageHeight
+      };
     }
   }
   
@@ -169,7 +181,7 @@ export class PDFBrandingUtils {
     position: 'top-left' | 'top-right' | 'header' = 'top-right'
   ): Promise<void> {
     try {
-      const { pageWidth: _pageWidth, leftMargin, rightMargin } = dimensions;
+      const { leftMargin, rightMargin } = dimensions;
       
       // Create image element to get natural dimensions
       const img = new Image();
@@ -241,9 +253,10 @@ export class PDFBrandingUtils {
     pdf: jsPDF,
     companySettings: CompanySettings,
     dimensions: PDFDimensions
-  ): Promise<{ contentStartY: number; contentEndY: number }> {
+  ): Promise<PDFBrandingResult> {
     let contentStartY = dimensions.topMargin;
     let contentEndY = dimensions.pageHeight - dimensions.bottomMargin;
+    let footerStartY: number | undefined = undefined;
     
     // First, add header image if available (edge-to-edge, affects contentStartY)
     if (companySettings.header_image_data) {
@@ -259,14 +272,15 @@ export class PDFBrandingUtils {
     // Add footer image if available (edge-to-edge, affects contentEndY)
     if (companySettings.footer_image_data) {
       console.log(`Applying footer image branding...`);
-      contentEndY = await this.addFooterImage(
+      const footerResult = await this.addFooterImage(
         pdf, 
         companySettings.footer_image_data, 
         dimensions
       );
-      console.log(`Footer image applied, contentEndY set to: ${contentEndY.toFixed(1)}mm`);
+      console.log(`Footer image applied, contentEndY set to: ${footerResult.contentEndY.toFixed(1)}mm, footerY: ${footerResult.footerY.toFixed(1)}mm`);
       // Adjust to leave minimal gap before footer
-      contentEndY = contentEndY - 2; // 2mm gap before footer
+      contentEndY = footerResult.contentEndY - 2; // 2mm gap before footer
+      footerStartY = footerResult.footerY;
     } else {
       console.log(`No footer image found in company settings`);
     }
@@ -285,7 +299,7 @@ export class PDFBrandingUtils {
     contentStartY = Math.max(contentStartY, dimensions.topMargin);
     contentEndY = Math.min(contentEndY, dimensions.pageHeight - dimensions.bottomMargin);
     
-    return { contentStartY, contentEndY };
+    return { contentStartY, contentEndY, footerStartY };
   }
   
   /**

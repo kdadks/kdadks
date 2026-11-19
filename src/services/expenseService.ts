@@ -288,9 +288,14 @@ export const expenseService = {
     if (filters?.company_settings_id) {
       const { data: companies } = await supabase
         .from('company_settings')
-        .select('id, is_default, country_code')
+        .select('id, is_default, country:countries(code)')
         .eq('is_active', true);
-      const indianCompany = companies?.find(c => c.is_default || c.country_code === 'IN');
+      const isInd = (c: any) => {
+        const countryObj = Array.isArray(c?.country) ? c.country[0] : c?.country;
+        const code = (countryObj?.code || '').toUpperCase();
+        return Boolean(c?.is_default || code === 'IN' || code === 'IND');
+      };
+      const indianCompany = companies?.find(isInd);
       if (indianCompany && filters.company_settings_id === indianCompany.id) {
         query = query.or(`company_settings_id.eq.${filters.company_settings_id},company_settings_id.is.null`);
       } else {
@@ -333,9 +338,14 @@ export const expenseService = {
     if (!companySettingsId) {
       const { data: companies } = await supabase
         .from('company_settings')
-        .select('id, is_default, country_code')
+        .select('id, is_default, country:countries(code)')
         .eq('is_active', true);
-      const indianCompany = companies?.find(c => c.is_default || c.country_code === 'IN');
+      const isInd = (c: any) => {
+        const countryObj = Array.isArray(c?.country) ? c.country[0] : c?.country;
+        const code = (countryObj?.code || '').toUpperCase();
+        return Boolean(c?.is_default || code === 'IN' || code === 'IND');
+      };
+      const indianCompany = companies?.find(isInd);
       if (indianCompany) {
         companySettingsId = indianCompany.id;
       }
@@ -426,12 +436,17 @@ export const expenseService = {
     if (companySettingsId) {
       const { data: companies } = await supabase
         .from('company_settings')
-        .select('id, is_default, country_code')
+        .select('id, is_default, country:countries(code)')
         .eq('is_active', true);
-      const indianCompany = companies?.find(c => c.is_default || c.country_code === 'IN');
+      const isInd = (c: any) => {
+        const countryObj = Array.isArray(c?.country) ? c.country[0] : c?.country;
+        const code = (countryObj?.code || '').toUpperCase();
+        return Boolean(c?.is_default || code === 'IN' || code === 'IND');
+      };
+      const indianCompany = companies?.find(isInd);
       const targetCompany = companies?.find(c => c.id === companySettingsId);
       if (targetCompany) {
-        isIndianCompany = targetCompany.is_default || targetCompany.country_code === 'IN';
+        isIndianCompany = isInd(targetCompany);
       }
       if (indianCompany && companySettingsId === indianCompany.id) {
         query = query.or(`company_settings_id.eq.${companySettingsId},company_settings_id.is.null`);

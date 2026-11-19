@@ -492,7 +492,7 @@ const ContractManagement: React.FC = () => {
 
   // Render contract table (reusable)
   const renderContractTable = (contractList: Contract[] = contracts) => (
-    <div className="w-full">
+    <div className="w-full overflow-x-auto">
       <table className="w-full divide-y divide-gray-200">
         <thead className="bg-gray-50">
           <tr>
@@ -703,7 +703,7 @@ const ContractManagement: React.FC = () => {
       {/* Tabs */}
       <div className="bg-white border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex space-x-8">
+          <div className="flex space-x-4 sm:space-x-8 overflow-x-auto scrollbar-none py-1">
             <button
               onClick={() => setActiveTab('dashboard')}
               className={`py-4 px-1 border-b-2 font-medium text-sm ${

@@ -594,7 +594,8 @@ const TDSReport: React.FC<TDSReportProps> = ({ onBackToDashboard }) => {
               )}
             </div>
           ) : (
-            <table className="min-w-full">
+            <div className="overflow-x-auto">
+              <table className="min-w-full">
               <thead className="bg-gray-50">
                 <tr>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Employee</th>
@@ -730,6 +731,7 @@ const TDSReport: React.FC<TDSReportProps> = ({ onBackToDashboard }) => {
                 </tr>
               </tfoot>
             </table>
+            </div>
           )}
         </div>
       </div>
