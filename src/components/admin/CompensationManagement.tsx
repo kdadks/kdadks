@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   DollarSign, Plus, Edit2, Trash2, Eye, X, Save, Check, XCircle,
   TrendingUp, Gift, Calendar, User, ChevronDown, ChevronUp, Search,
@@ -75,6 +76,8 @@ const formatDate = (date: string) => {
 };
 
 const CompensationManagement: React.FC = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const { showError, showSuccess } = useToast();
   const { selectedCompany } = useCompanyContext();
   const entityCurrencyCode = getEntityCurrencyCode(selectedCompany);
@@ -102,6 +105,18 @@ const CompensationManagement: React.FC = () => {
   
   // Expanded rows
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
+
+  // Route synchronization
+  useEffect(() => {
+    const path = location.pathname;
+    if (path === '/admin/hr/compensation/increments') {
+      setActiveTab('increments');
+    } else if (path === '/admin/hr/compensation/bonuses') {
+      setActiveTab('bonuses');
+    } else if (path === '/admin/hr/compensation/details' || path === '/admin/hr/compensation') {
+      setActiveTab('compensation');
+    }
+  }, [location.pathname]);
 
   useEffect(() => {
     loadEmployees();
@@ -333,7 +348,12 @@ const CompensationManagement: React.FC = () => {
               return (
                 <button
                   key={tab.id}
-                  onClick={() => setActiveTab(tab.id as TabType)}
+                  onClick={() => {
+                    setActiveTab(tab.id as TabType);
+                    if (tab.id === 'increments') navigate('/admin/hr/compensation/increments');
+                    else if (tab.id === 'bonuses') navigate('/admin/hr/compensation/bonuses');
+                    else navigate('/admin/hr/compensation/details');
+                  }}
                   className={`flex items-center gap-2 px-4 md:px-6 py-4 text-sm font-medium border-b-2 whitespace-nowrap transition-colors ${
                     activeTab === tab.id
                       ? 'border-green-600 text-green-600'

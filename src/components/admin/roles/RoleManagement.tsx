@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   ShieldCheck,
   Shield,
@@ -35,6 +36,8 @@ import { UserAssignmentModal } from './UserAssignmentModal';
 type ActiveTab = 'roles' | 'assignments' | 'matrix' | 'audit';
 
 export const RoleManagement: React.FC = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const { selectedCompany } = useCompanyContext();
   const { showSuccess, showError, showInfo } = useToast();
   const { confirm, dialogProps } = useConfirmDialog();
@@ -52,6 +55,20 @@ export const RoleManagement: React.FC = () => {
   const [assignmentModalOpen, setAssignmentModalOpen] = useState<boolean>(false);
   const [assignmentModalMode, setAssignmentModalMode] = useState<'assign' | 'invite' | 'edit'>('assign');
   const [selectedAssignment, setSelectedAssignment] = useState<UserRoleAssignment | null>(null);
+
+  // Tab Navigation
+  const handleTabChange = (tab: ActiveTab) => {
+    setActiveTab(tab);
+    if (tab === 'roles') {
+      navigate('/admin/roles/catalog');
+    } else if (tab === 'assignments') {
+      navigate('/admin/roles/assignments');
+    } else if (tab === 'matrix') {
+      navigate('/admin/roles/matrix');
+    } else if (tab === 'audit') {
+      navigate('/admin/roles/audit');
+    }
+  };
 
   // Fetch all RBAC data
   const fetchData = useCallback(async () => {
@@ -76,22 +93,36 @@ export const RoleManagement: React.FC = () => {
   }, [fetchData]);
 
   // Role Handlers
-  const handleOpenCreateRole = () => {
+  const handleOpenCreateRole = (shouldNavigate = true) => {
     setSelectedRole(null);
     setRoleModalMode('create');
     setRoleModalOpen(true);
+    if (shouldNavigate && !location.pathname.endsWith('/create')) {
+      navigate('/admin/roles/create');
+    }
   };
 
-  const handleOpenEditRole = (role: Role) => {
+  const handleOpenEditRole = (role: Role, shouldNavigate = true) => {
     setSelectedRole(role);
     setRoleModalMode('edit');
     setRoleModalOpen(true);
+    if (shouldNavigate && !location.pathname.includes(`/roles/edit/${role.id}`)) {
+      navigate(`/admin/roles/edit/${role.id}`);
+    }
   };
 
   const handleOpenDuplicateRole = (role: Role) => {
     setSelectedRole(role);
     setRoleModalMode('duplicate');
     setRoleModalOpen(true);
+  };
+
+  const handleCloseRoleModal = () => {
+    setRoleModalOpen(false);
+    setSelectedRole(null);
+    if (location.pathname.includes('/roles/create') || location.pathname.includes('/roles/edit/')) {
+      navigate('/admin/roles/catalog');
+    }
   };
 
   const handleSaveRole = async (formData: RoleFormData) => {
@@ -103,6 +134,7 @@ export const RoleManagement: React.FC = () => {
         const updated = await RoleService.updateRole(selectedRole.id, formData);
         showSuccess(`Role "${updated.name}" updated successfully!`);
       }
+      handleCloseRoleModal();
       await fetchData();
     } catch (err: any) {
       showError(err.message || 'Failed to save role');
@@ -129,22 +161,43 @@ export const RoleManagement: React.FC = () => {
   };
 
   // User Assignment Handlers
-  const handleOpenAssignModal = () => {
+  const handleOpenAssignModal = (shouldNavigate = true) => {
     setSelectedAssignment(null);
     setAssignmentModalMode('assign');
     setAssignmentModalOpen(true);
+    if (shouldNavigate && !location.pathname.endsWith('/assign')) {
+      navigate('/admin/roles/assign');
+    }
   };
 
-  const handleOpenInviteModal = () => {
+  const handleOpenInviteModal = (shouldNavigate = true) => {
     setSelectedAssignment(null);
     setAssignmentModalMode('invite');
     setAssignmentModalOpen(true);
+    if (shouldNavigate && !location.pathname.endsWith('/invite')) {
+      navigate('/admin/roles/invite');
+    }
   };
 
-  const handleOpenEditAssignment = (assignment: UserRoleAssignment) => {
+  const handleOpenEditAssignment = (assignment: UserRoleAssignment, shouldNavigate = true) => {
     setSelectedAssignment(assignment);
     setAssignmentModalMode('edit');
     setAssignmentModalOpen(true);
+    if (shouldNavigate && !location.pathname.includes(`/roles/assignments/edit/${assignment.id}`)) {
+      navigate(`/admin/roles/assignments/edit/${assignment.id}`);
+    }
+  };
+
+  const handleCloseAssignmentModal = () => {
+    setAssignmentModalOpen(false);
+    setSelectedAssignment(null);
+    if (
+      location.pathname.includes('/roles/invite') ||
+      location.pathname.includes('/roles/assign') ||
+      location.pathname.includes('/roles/assignments/edit/')
+    ) {
+      navigate('/admin/roles/assignments');
+    }
   };
 
   const handleSaveAssignment = async (formData: UserAssignmentFormData) => {
@@ -156,12 +209,113 @@ export const RoleManagement: React.FC = () => {
         await RoleService.assignUserRole(formData);
         showSuccess(`Role assigned to ${formData.email} successfully!`);
       }
+      handleCloseAssignmentModal();
       await fetchData();
     } catch (err: any) {
       showError(err.message || 'Failed to save user assignment');
       throw err;
     }
   };
+
+  // ── Route & Deep-Link Synchronization ──────────────────────────────────────
+  useEffect(() => {
+    const path = location.pathname;
+
+    // 1. Create Role
+    if (path === '/admin/roles/create') {
+      setActiveTab('roles');
+      setAssignmentModalOpen(false);
+      setSelectedRole(null);
+      setRoleModalMode('create');
+      setRoleModalOpen(true);
+      return;
+    }
+
+    // 2. Edit Role
+    const roleEditMatch = path.match(/\/admin\/roles\/edit\/([^/]+)/);
+    if (roleEditMatch && roleEditMatch[1]) {
+      const roleId = roleEditMatch[1];
+      setActiveTab('roles');
+      setAssignmentModalOpen(false);
+      const targetRole = roles.find(r => r.id === roleId);
+      if (targetRole) {
+        setSelectedRole(targetRole);
+        setRoleModalMode('edit');
+        setRoleModalOpen(true);
+      } else if (!loading) {
+        RoleService.getRoleById(roleId).then(found => {
+          if (found) {
+            setSelectedRole(found);
+            setRoleModalMode('edit');
+            setRoleModalOpen(true);
+          }
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    // 3. Invite User
+    if (path === '/admin/roles/invite') {
+      setActiveTab('assignments');
+      setRoleModalOpen(false);
+      setSelectedAssignment(null);
+      setAssignmentModalMode('invite');
+      setAssignmentModalOpen(true);
+      return;
+    }
+
+    // 4. Update Role Assignment / Assign User
+    const assignEditMatch = path.match(/\/admin\/roles\/assignments\/edit\/([^/]+)/);
+    if (assignEditMatch && assignEditMatch[1]) {
+      const assignmentId = assignEditMatch[1];
+      setActiveTab('assignments');
+      setRoleModalOpen(false);
+      const targetAssignment = assignments.find(a => a.id === assignmentId);
+      if (targetAssignment) {
+        setSelectedAssignment(targetAssignment);
+        setAssignmentModalMode('edit');
+        setAssignmentModalOpen(true);
+      } else if (!loading) {
+        RoleService.getUserAssignments().then(all => {
+          const found = all.find(a => a.id === assignmentId);
+          if (found) {
+            setSelectedAssignment(found);
+            setAssignmentModalMode('edit');
+            setAssignmentModalOpen(true);
+          }
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    if (path === '/admin/roles/assign') {
+      setActiveTab('assignments');
+      setRoleModalOpen(false);
+      setSelectedAssignment(null);
+      setAssignmentModalMode('assign');
+      setAssignmentModalOpen(true);
+      return;
+    }
+
+    // 5. Tabs
+    if (path === '/admin/roles/assignments') {
+      setActiveTab('assignments');
+      setRoleModalOpen(false);
+      setAssignmentModalOpen(false);
+    } else if (path === '/admin/roles/matrix') {
+      setActiveTab('matrix');
+      setRoleModalOpen(false);
+      setAssignmentModalOpen(false);
+    } else if (path === '/admin/roles/audit') {
+      setActiveTab('audit');
+      setRoleModalOpen(false);
+      setAssignmentModalOpen(false);
+    } else if (path === '/admin/roles/catalog' || path === '/admin/roles') {
+      setActiveTab('roles');
+      setRoleModalOpen(false);
+      setAssignmentModalOpen(false);
+    }
+  }, [location.pathname, roles, assignments, loading]);
 
   const handleRemoveAssignment = async (assignment: UserRoleAssignment) => {
     const confirmed = await confirm({
@@ -256,7 +410,7 @@ export const RoleManagement: React.FC = () => {
             </button>
 
             <button
-              onClick={handleOpenCreateRole}
+              onClick={() => handleOpenCreateRole()}
               className="px-4 py-2.5 bg-white hover:bg-indigo-50 text-indigo-900 rounded-xl text-xs font-bold transition-all shadow-lg shadow-black/10 flex items-center gap-2"
             >
               <Plus className="w-4 h-4" />
@@ -325,7 +479,7 @@ export const RoleManagement: React.FC = () => {
       {/* Navigation Tabs */}
       <div className="bg-white p-1.5 rounded-2xl border border-gray-200 shadow-xs flex items-center gap-1 overflow-x-auto">
         <button
-          onClick={() => setActiveTab('roles')}
+          onClick={() => handleTabChange('roles')}
           className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
             activeTab === 'roles'
               ? 'bg-indigo-600 text-white shadow-md shadow-indigo-200'
@@ -337,7 +491,7 @@ export const RoleManagement: React.FC = () => {
         </button>
 
         <button
-          onClick={() => setActiveTab('assignments')}
+          onClick={() => handleTabChange('assignments')}
           className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
             activeTab === 'assignments'
               ? 'bg-indigo-600 text-white shadow-md shadow-indigo-200'
@@ -349,7 +503,7 @@ export const RoleManagement: React.FC = () => {
         </button>
 
         <button
-          onClick={() => setActiveTab('matrix')}
+          onClick={() => handleTabChange('matrix')}
           className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
             activeTab === 'matrix'
               ? 'bg-indigo-600 text-white shadow-md shadow-indigo-200'
@@ -361,7 +515,7 @@ export const RoleManagement: React.FC = () => {
         </button>
 
         <button
-          onClick={() => setActiveTab('audit')}
+          onClick={() => handleTabChange('audit')}
           className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
             activeTab === 'audit'
               ? 'bg-indigo-600 text-white shadow-md shadow-indigo-200'
@@ -412,7 +566,7 @@ export const RoleManagement: React.FC = () => {
       {/* Role Creation / Edit / Duplicate Modal */}
       <RoleModal
         isOpen={roleModalOpen}
-        onClose={() => setRoleModalOpen(false)}
+        onClose={handleCloseRoleModal}
         onSave={handleSaveRole}
         role={selectedRole}
         mode={roleModalMode}
@@ -421,7 +575,7 @@ export const RoleManagement: React.FC = () => {
       {/* User Role Assignment / Invite Modal */}
       <UserAssignmentModal
         isOpen={assignmentModalOpen}
-        onClose={() => setAssignmentModalOpen(false)}
+        onClose={handleCloseAssignmentModal}
         onSave={handleSaveAssignment}
         roles={roles}
         assignment={selectedAssignment}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import jsPDF from 'jspdf';
 import { 
   Plus, 
@@ -54,6 +55,8 @@ interface QuoteManagementProps {
 }
 
 const QuoteManagement: React.FC<QuoteManagementProps> = ({ onBackToDashboard }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -181,8 +184,35 @@ const QuoteManagement: React.FC<QuoteManagementProps> = ({ onBackToDashboard }) 
     }
   };
 
-  const openCreateQuoteTab = async () => {
+  // Tab Navigation
+  const handleTabChange = (tab: 'dashboard' | 'quotes') => {
+    setActiveTab(tab);
+    if (tab === 'dashboard') {
+      navigate('/admin/quotes/dashboard');
+    } else {
+      navigate('/admin/quotes/list');
+    }
+  };
+
+  const handleCloseQuoteModal = () => {
+    setShowQuoteModal(false);
+    setShowQuotePreview(false);
+    setSelectedQuote(null);
+    if (
+      location.pathname.includes('/quotes/create') ||
+      location.pathname.includes('/quotes/new') ||
+      location.pathname.includes('/quotes/view/') ||
+      location.pathname.includes('/quotes/edit/')
+    ) {
+      navigate('/admin/quotes/list');
+    }
+  };
+
+  const openCreateQuoteTab = async (shouldNavigate = true) => {
     setActiveTab('create-quote');
+    if (shouldNavigate && !location.pathname.endsWith('/create') && !location.pathname.endsWith('/new')) {
+      navigate('/admin/quotes/create');
+    }
     await loadData();
     
     let defaultTermsContent = '';
@@ -253,7 +283,73 @@ const QuoteManagement: React.FC<QuoteManagementProps> = ({ onBackToDashboard }) 
     setGeneratedQuoteNumber('');
     setShowQuotePreview(false);
     setModalLoading(false);
+    if (
+      location.pathname.includes('/quotes/create') ||
+      location.pathname.includes('/quotes/new') ||
+      location.pathname.includes('/quotes/view/') ||
+      location.pathname.includes('/quotes/edit/')
+    ) {
+      navigate('/admin/quotes/list');
+    }
   };
+
+  // ── Route & Deep-Link Synchronization ──────────────────────────────────────
+  useEffect(() => {
+    const path = location.pathname;
+
+    // 1. Create Quote
+    if (path === '/admin/quotes/create' || path === '/admin/quotes/new') {
+      setShowQuoteModal(false);
+      setShowQuotePreview(false);
+      openCreateQuoteTab(false);
+      return;
+    }
+
+    // 2. View Quote
+    const viewMatch = path.match(/\/admin\/quotes\/view\/([^/]+)/);
+    if (viewMatch && viewMatch[1]) {
+      const quoteId = viewMatch[1];
+      const targetQuote = quotes.find(q => q.id === quoteId);
+      if (targetQuote) {
+        handleViewQuote(targetQuote, false);
+      } else if (!loading) {
+        quoteService.getQuoteById(quoteId).then(found => {
+          if (found) {
+            handleViewQuote(found, false);
+          }
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    // 3. Edit Quote
+    const editMatch = path.match(/\/admin\/quotes\/edit\/([^/]+)/);
+    if (editMatch && editMatch[1]) {
+      const quoteId = editMatch[1];
+      const targetQuote = quotes.find(q => q.id === quoteId);
+      if (targetQuote) {
+        handleEditQuote(targetQuote, false);
+      } else if (!loading) {
+        quoteService.getQuoteById(quoteId).then(found => {
+          if (found) {
+            handleEditQuote(found, false);
+          }
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    // 4. Tabs
+    if (path === '/admin/quotes/list' || path === '/admin/quotes/quotes') {
+      setActiveTab('quotes');
+      setShowQuoteModal(false);
+      setShowQuotePreview(false);
+    } else if (path === '/admin/quotes/dashboard' || path === '/admin/quotes') {
+      setActiveTab('dashboard');
+      setShowQuoteModal(false);
+      setShowQuotePreview(false);
+    }
+  }, [location.pathname, quotes, loading]);
 
   const handleQuoteFormChange = (field: keyof CreateQuoteData, value: string | CreateQuoteItemData[]) => {
     setQuoteFormData(prev => ({
@@ -605,11 +701,12 @@ const QuoteManagement: React.FC<QuoteManagementProps> = ({ onBackToDashboard }) 
     }
   };
 
-  const handleViewQuote = async (quote: Quote) => {
+  const handleViewQuote = async (quoteOrId: Quote | string, shouldNavigate = true) => {
     try {
+      const quoteId = typeof quoteOrId === 'string' ? quoteOrId : quoteOrId.id;
       // Load necessary data for viewing
       const [fullQuote, customersData] = await Promise.all([
-        quoteService.getQuoteById(quote.id),
+        quoteService.getQuoteById(quoteId),
         customers.length === 0 ? invoiceService.getCustomers({ company_settings_id: selectedCompany?.id }, 1, 1000) : Promise.resolve({ data: customers })
       ]);
       
@@ -668,6 +765,9 @@ const QuoteManagement: React.FC<QuoteManagementProps> = ({ onBackToDashboard }) 
         setQuoteModalMode('view');
         setShowQuoteModal(true);
         setShowQuotePreview(true);
+        if (shouldNavigate && !location.pathname.includes(`/quotes/view/${quoteId}`)) {
+          navigate(`/admin/quotes/view/${quoteId}`);
+        }
       }
     } catch (error) {
       console.error('Failed to load quote details:', error);
@@ -675,10 +775,11 @@ const QuoteManagement: React.FC<QuoteManagementProps> = ({ onBackToDashboard }) 
     }
   };
 
-  const handleEditQuote = async (quote: Quote) => {
+  const handleEditQuote = async (quoteOrId: Quote | string, shouldNavigate = true) => {
     try {
       setModalLoading(true);
-      const fullQuote = await quoteService.getQuoteById(quote.id);
+      const quoteId = typeof quoteOrId === 'string' ? quoteOrId : quoteOrId.id;
+      const fullQuote = await quoteService.getQuoteById(quoteId);
       
       if (!fullQuote) {
         showError('Quote not found');
@@ -773,6 +874,9 @@ const QuoteManagement: React.FC<QuoteManagementProps> = ({ onBackToDashboard }) 
       setShowQuotePreview(false); // Start in form mode, not preview
       setQuoteModalMode('edit');
       setShowQuoteModal(true);
+      if (shouldNavigate && !location.pathname.includes(`/quotes/edit/${quoteId}`)) {
+        navigate(`/admin/quotes/edit/${quoteId}`);
+      }
       
     } catch (error) {
       console.error('Failed to load quote details:', error);
@@ -2038,7 +2142,12 @@ const QuoteManagement: React.FC<QuoteManagementProps> = ({ onBackToDashboard }) 
           onAddItem={addQuoteItem}
           onRemoveItem={removeQuoteItem}
           onSaveQuote={handleSaveQuote}
-          onCloseQuote={() => setActiveTab('quotes')}
+          onCloseQuote={() => {
+            setActiveTab('quotes');
+            if (location.pathname.includes('/create') || location.pathname.includes('/new')) {
+              navigate('/admin/quotes/list');
+            }
+          }}
           onShowPreview={handleShowPreview}
           onTermsChange={handleTermsChange}
           onTermsTemplateSelect={handleTermsTemplateSelect}
@@ -2357,7 +2466,7 @@ const QuoteManagement: React.FC<QuoteManagementProps> = ({ onBackToDashboard }) 
             <h1 className="text-xl font-semibold text-gray-900">Quotation Management</h1>
             <nav className="flex space-x-2 sm:space-x-4 overflow-x-auto scrollbar-none py-1">
               <button
-                onClick={() => setActiveTab('dashboard')}
+                onClick={() => handleTabChange('dashboard')}
                 className={`flex items-center px-3 py-2 text-sm font-medium rounded-md ${
                   activeTab === 'dashboard'
                     ? 'bg-emerald-100 text-emerald-700'
@@ -2367,7 +2476,7 @@ const QuoteManagement: React.FC<QuoteManagementProps> = ({ onBackToDashboard }) 
                 Dashboard
               </button>
               <button
-                onClick={() => setActiveTab('quotes')}
+                onClick={() => handleTabChange('quotes')}
                 className={`flex items-center px-3 py-2 text-sm font-medium rounded-md ${
                   activeTab === 'quotes'
                     ? 'bg-emerald-100 text-emerald-700'

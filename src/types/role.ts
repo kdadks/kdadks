@@ -29,6 +29,7 @@ export type SystemModule =
   | 'performance'
   | 'board_resolutions'
   | 'announcements'
+  | 'documents'
   | 'reporting'
   | 'settings'
   | 'roles'
@@ -375,6 +376,13 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
     key: 'announcements',
     name: 'Company Announcements',
     description: 'Broadcast notices, policy updates, and organization-wide bulletins',
+    category: 'governance_legal',
+    availableActions: ['view', 'create', 'edit', 'delete', 'export'],
+  },
+  {
+    key: 'documents',
+    name: 'Document Library',
+    description: 'Centralized document repository, storage bucket tracking, bulk downloads, and email ingestion',
     category: 'governance_legal',
     availableActions: ['view', 'create', 'edit', 'delete', 'export'],
   },

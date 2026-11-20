@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   FileText,
   Plus,
@@ -44,6 +45,8 @@ import { PolicyService } from '../../services/policyService';
 import { PolicyPDFGenerator } from '../../utils/policyPDFGenerator';
 
 export const PolicyManagement: React.FC = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const { selectedCompany } = useCompanyContext();
   const { showSuccess, showError, showInfo } = useToast();
   const { confirm, dialogProps } = useConfirmDialog();
@@ -87,6 +90,31 @@ export const PolicyManagement: React.FC = () => {
 
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
 
+  // Route synchronization
+  useEffect(() => {
+    const path = location.pathname;
+    if (path === '/admin/hr/policies/create') {
+      handleOpenNewPolicyModal(false);
+    } else if (path.startsWith('/admin/hr/policies/edit/')) {
+      const id = path.replace('/admin/hr/policies/edit/', '');
+      const existing = policies.find(p => p.id === id);
+      if (existing) {
+        handleEditPolicy(existing, false);
+      } else if (id) {
+        PolicyService.getPolicyById(id).then(pol => {
+          if (pol) handleEditPolicy(pol, false);
+        }).catch(err => {
+          console.error('Failed to load policy for edit:', err);
+        });
+      }
+    } else if (path === '/admin/hr/policies') {
+      if (showEditorModal) {
+        setShowEditorModal(false);
+        setEditingPolicy(null);
+      }
+    }
+  }, [location.pathname, policies.length]);
+
   // Load policies on mount or entity switch
   const fetchPolicies = async () => {
     setLoading(true);
@@ -117,7 +145,7 @@ export const PolicyManagement: React.FC = () => {
   }, [formData.jurisdiction, formData.category]);
 
   // Handle opening editor for new policy
-  const handleOpenNewPolicyModal = () => {
+  const handleOpenNewPolicyModal = (shouldNavigate = true) => {
     const jur = (selectedCompany?.country?.code as PolicyJurisdiction) || 'IN';
     const jurObj = JURISDICTION_OPTIONS.find((j) => j.value === jur) || JURISDICTION_OPTIONS[0];
 
@@ -147,10 +175,11 @@ export const PolicyManagement: React.FC = () => {
     });
     setSelectedTemplateId('');
     setShowEditorModal(true);
+    if (shouldNavigate) navigate('/admin/hr/policies/create');
   };
 
   // Handle opening editor for existing policy
-  const handleEditPolicy = (policy: Policy) => {
+  const handleEditPolicy = (policy: Policy, shouldNavigate = true) => {
     setEditingPolicy(policy);
     setFormData({
       company_settings_id: policy.company_settings_id,
@@ -171,6 +200,15 @@ export const PolicyManagement: React.FC = () => {
     });
     setSelectedTemplateId('');
     setShowEditorModal(true);
+    if (shouldNavigate) navigate(`/admin/hr/policies/edit/${policy.id}`);
+  };
+
+  const closeEditorModal = () => {
+    setShowEditorModal(false);
+    setEditingPolicy(null);
+    if (location.pathname.includes('/create') || location.pathname.includes('/edit/')) {
+      navigate('/admin/hr/policies');
+    }
   };
 
   // Apply chosen prefilled standard template
@@ -218,7 +256,7 @@ export const PolicyManagement: React.FC = () => {
         showSuccess('Policy created successfully!');
       }
 
-      setShowEditorModal(false);
+      closeEditorModal();
       fetchPolicies();
     } catch (err) {
       console.error('Failed to save policy:', err);
@@ -352,7 +390,7 @@ export const PolicyManagement: React.FC = () => {
 
         <div className="flex items-center gap-3">
           <button
-            onClick={handleOpenNewPolicyModal}
+            onClick={() => handleOpenNewPolicyModal()}
             className="inline-flex items-center gap-2 bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl shadow-lg transition-all transform hover:scale-[1.02] active:scale-[0.98]"
           >
             <Plus className="w-4 h-4" />
@@ -489,7 +527,7 @@ export const PolicyManagement: React.FC = () => {
             No policies or SOPs match your current filter settings. Click below to create a new policy or load standard prefilled jurisdiction templates.
           </p>
           <button
-            onClick={handleOpenNewPolicyModal}
+            onClick={() => handleOpenNewPolicyModal()}
             className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-4 py-2 rounded-lg"
           >
             <Sparkles className="w-4 h-4" />
@@ -662,7 +700,7 @@ export const PolicyManagement: React.FC = () => {
                 </p>
               </div>
               <button
-                onClick={() => setShowEditorModal(false)}
+                onClick={closeEditorModal}
                 className="text-gray-400 hover:text-white p-1 rounded-lg hover:bg-white/10"
               >
                 <X className="w-5 h-5" />
@@ -913,7 +951,7 @@ export const PolicyManagement: React.FC = () => {
             {/* Modal Footer */}
             <div className="bg-gray-50 p-4 border-t border-gray-200 flex items-center justify-between">
               <button
-                onClick={() => setShowEditorModal(false)}
+                onClick={closeEditorModal}
                 className="px-4 py-2 border border-gray-300 rounded-xl text-sm font-medium text-gray-700 hover:bg-white"
               >
                 Cancel

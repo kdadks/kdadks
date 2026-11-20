@@ -1,6 +1,6 @@
 # Project Memory — KDADKS Website
 
-> Auto-updated by AI agent after every implementation. Last updated: 2026-11-19 (Added comprehensive mobile responsiveness, multi-resolution layout scaling, off-canvas navigation drawer, and isolated horizontal table scrolling across Admin Portal)
+> Auto-updated by AI agent after every implementation. Last updated: 2026-11-20 (Added dedicated subroutes and bidirectional URL sync for: Roles & RBAC 4 tabs [/admin/roles/catalog, /admin/roles/assignments, /admin/roles/matrix, /admin/roles/audit] & actions [/admin/roles/create, /admin/roles/edit/:id, /admin/roles/invite, /admin/roles/assign, /admin/roles/assignments/edit/:id]; Customers [/admin/customers/create, /admin/customers/view/:id, /admin/customers/edit/:id]; Contracts 3 tabs [/admin/contracts/dashboard, /admin/contracts/list, /admin/contracts/templates] & actions [/admin/contracts/create, /admin/contracts/view/:id, /admin/contracts/edit/:id]; Quotes 2 tabs [/admin/quotes/dashboard, /admin/quotes/list] & actions [/admin/quotes/create, /admin/quotes/view/:id, /admin/quotes/edit/:id]; Opportunities 3 tabs [/admin/opportunities/dashboard, /admin/opportunities/list, /admin/opportunities/create] & actions [/admin/opportunities/view/:id, /admin/opportunities/edit/:id]; and Leads 4 tabs [/admin/leads/dashboard, /admin/leads/list, /admin/leads/tasks, /admin/leads/timeline] & actions [/admin/leads/create, /admin/leads/view/:id, /admin/leads/edit/:id])
 
 A comprehensive knowledge base for the KDADKS website codebase. This file serves as a single source of truth for project architecture, conventions, patterns, menu structures, and key implementation details.
 
@@ -125,7 +125,7 @@ Key utility functions in `src/utils/taxUtils.ts`:
   6. **HR & Operations** (`openSections.hr`): Employees & Docs, Attendance, Leave Management, Compensation, Reviews & Feedback, Settlement, TDS Report, Policies & SOPs
   7. **Service Desk** (`openSections.servicedesk`): Support Triage Desk
   8. **Communication** (`openSections.communication`): Announcements
-  9. **Governance** (`openSections.governance`): Board Resolutions
+  9. **Governance** (`openSections.governance`): Board Resolutions, Document Library (`/admin/documents`)
   10. **Reporting & Analytics** (`openSections.reporting`): Reporting Hub, Customer Reporting, Lead Reporting, Opportunity Reporting, Subscription Reporting, Quote Reporting, Invoice Reporting, HR Reporting (Attendance, Leave, Compensation, Reviews)
   11. **Settings / Configuration** (`openSections.configuration`): Settings, Roles & Permissions
 - `pathToView` record maps URL paths to `ActiveView` type (40+ views)
@@ -158,32 +158,100 @@ Key utility functions in `src/utils/taxUtils.ts`:
 | `/admin`                      | `SimpleAdminDashboard`   | Admin Auth        | Dashboard overview |
 | `/admin/invoices`             | `InvoiceManagement`      | Admin Auth        | Invoice management & payment tracking |
 | `/admin/quotes`               | `QuoteManagement`        | Admin Auth        | Quote management & PDF generator |
+| `/admin/quotes/dashboard`     | `QuoteManagement`        | Admin Auth        | Quote dashboard tab |
+| `/admin/quotes/list`          | `QuoteManagement`        | Admin Auth        | Quotations list tab |
+| `/admin/quotes/create`        | `QuoteManagement`        | Admin Auth        | Create new quotation view / modal |
+| `/admin/quotes/view/:id`      | `QuoteManagement`        | Admin Auth        | View quotation preview modal |
+| `/admin/quotes/edit/:id`      | `QuoteManagement`        | Admin Auth        | Edit quotation form modal |
 | `/admin/contracts`            | `ContractManagement`     | Admin Auth        | Contract management & legal templates |
+| `/admin/contracts/dashboard`  | `ContractManagement`     | Admin Auth        | Contract dashboard tab |
+| `/admin/contracts/list`       | `ContractManagement`     | Admin Auth        | Contracts list tab |
+| `/admin/contracts/templates`  | `ContractManagement`     | Admin Auth        | Contract templates management tab |
+| `/admin/contracts/create`     | `ContractManagement`     | Admin Auth        | Create contract modal |
+| `/admin/contracts/view/:id`   | `ContractManagement`     | Admin Auth        | View contract modal & audit trail |
+| `/admin/contracts/edit/:id`   | `ContractManagement`     | Admin Auth        | Edit contract modal |
 | `/admin/customers`            | `CustomerManagement`     | Admin Auth        | Customer management & contacts |
+| `/admin/customers/create`     | `CustomerManagement`     | Admin Auth        | Create new customer modal |
+| `/admin/customers/view/:id`   | `CustomerManagement`     | Admin Auth        | View customer details modal |
+| `/admin/customers/edit/:id`   | `CustomerManagement`     | Admin Auth        | Edit customer details modal |
 | `/admin/customer-360`         | `Customer360Hub`         | Admin Auth        | Customer 360 Hub & B2B org chart |
 | `/admin/leads`                | `LeadManagement`         | Admin Auth        | CRM Lead management & follow-up tasks |
+| `/admin/leads/dashboard`      | `LeadManagement`         | Admin Auth        | Leads dashboard overview tab |
+| `/admin/leads/list`           | `LeadManagement`         | Admin Auth        | All leads directory list tab |
+| `/admin/leads/tasks`          | `LeadManagement`         | Admin Auth        | Lead follow-up tasks management tab |
+| `/admin/leads/timeline`       | `LeadManagement`         | Admin Auth        | Lead alerts & activity timeline tab |
+| `/admin/leads/create`         | `LeadManagement`         | Admin Auth        | Quick create lead tab / modal |
+| `/admin/leads/view/:id`       | `LeadManagement`         | Admin Auth        | View lead details modal |
+| `/admin/leads/edit/:id`       | `LeadManagement`         | Admin Auth        | Edit lead details modal |
 | `/admin/opportunities`        | `OpportunityManagement`  | Admin Auth        | CRM Opportunity sales pipeline |
+| `/admin/opportunities/dashboard` | `OpportunityManagement`| Admin Auth       | Opportunity pipeline dashboard tab |
+| `/admin/opportunities/list`   | `OpportunityManagement`  | Admin Auth        | All opportunities directory list tab |
+| `/admin/opportunities/create` | `OpportunityManagement`  | Admin Auth        | Create opportunity tab / modal |
+| `/admin/opportunities/view/:id`| `OpportunityManagement` | Admin Auth        | View opportunity details modal |
+| `/admin/opportunities/edit/:id`| `OpportunityManagement` | Admin Auth        | Edit opportunity details modal |
 | `/admin/products`             | `ProductManagement`      | Admin Auth        | Product & service catalog |
 | `/admin/rate-cards`           | `RateCardManagement`     | Admin Auth        | Rate cards & billable hourly rates |
 | `/admin/payments`             | `PaymentManagement`      | Admin Auth        | Payment management & gateway reconciliation |
 | `/admin/subscriptions`        | `SubscriptionManagement` | Admin Auth        | Subscription management & auto-invoicing |
-| `/admin/board-resolutions`    | `BoardResolutionManagement`| Admin Auth      | Board resolution management |
+| `/admin/subscriptions/plans`  | `SubscriptionManagement` | Admin Auth        | Subscription plans directory tab |
+| `/admin/subscriptions/plans/create` | `SubscriptionManagement` | Admin Auth  | Create subscription plan modal route |
+| `/admin/subscriptions/plans/edit/:id` | `SubscriptionManagement` | Admin Auth | Edit subscription plan modal route |
+| `/admin/subscriptions/subscriptions` | `SubscriptionManagement` | Admin Auth | Customer subscriptions directory tab |
+| `/admin/subscriptions/list`   | `SubscriptionManagement` | Admin Auth        | Alias for customer subscriptions tab |
+| `/admin/subscriptions/create` | `SubscriptionManagement` | Admin Auth        | Create customer subscription modal route |
+| `/admin/subscriptions/edit/:id` | `SubscriptionManagement` | Admin Auth      | Edit customer subscription modal route |
+| `/admin/board-resolutions`    | `BoardResolutionManagement`| Admin Auth      | Board resolution management list |
+| `/admin/board-resolutions/create` | `BoardResolutionManagement`| Admin Auth  | Create new board resolution form |
+| `/admin/board-resolutions/edit/:id` | `BoardResolutionManagement`| Admin Auth | Edit existing board resolution form |
+| `/admin/documents`            | `DocumentLibrary`        | Admin Auth        | Document Library, Supabase storage uploads, bulk downloads, and email ingestion |
 | `/admin/announcements`        | `Announcements`          | Admin Auth        | Internal announcements |
-| `/admin/expenses`             | `ExpenseManagement`      | Admin Auth        | Expense management |
-| `/admin/income`               | `IncomeManagement`       | Admin Auth        | Non-invoice income recording |
+| `/admin/expenses`             | `ExpenseManagement`      | Admin Auth        | Expense management list |
+| `/admin/expenses/create`      | `ExpenseManagement`      | Admin Auth        | Create new expense entry modal |
+| `/admin/expenses/edit/:id`    | `ExpenseManagement`      | Admin Auth        | Edit existing expense entry modal |
+| `/admin/vendors`              | `ExpenseManagement`      | Admin Auth        | Vendor directory list tab |
+| `/admin/vendors/create`       | `ExpenseManagement`      | Admin Auth        | Create new vendor modal |
+| `/admin/vendors/edit/:id`     | `ExpenseManagement`      | Admin Auth        | Edit existing vendor modal |
+| `/admin/income`               | `IncomeManagement`       | Admin Auth        | Non-invoice income recording list |
+| `/admin/income/create`        | `IncomeManagement`       | Admin Auth        | Create new income entry modal |
+| `/admin/income/edit/:id`      | `IncomeManagement`       | Admin Auth        | Edit existing income entry modal |
 | `/admin/finance`              | `FinanceManagement`      | Admin Auth        | Finance reports & P&L health |
 | `/admin/finance/gst` / `/admin/gst` | `FinanceManagement` (`gst`) | Admin Auth  | Form GSTR-3B Indian statutory GST return |
 | `/admin/finance/vat` / `/admin/vat` | `FinanceManagement` (`vat`) | Admin Auth  | Form VAT 3 Irish statutory VAT return |
 | `/admin/settings`             | `InvoiceSettings`        | Admin Auth        | Organization & invoice settings |
-| `/admin/roles` / `/admin/users`| `RoleManagement`        | Admin Auth        | RBAC Roles, User assignments & audit logs |
-| `/admin/hr/employees`         | `EmploymentDocuments`    | Admin Auth        | Employee directory & document manager |
-| `/admin/hr/leave`             | `LeaveManagement` (HR)   | Admin Auth        | HR leave approval desk |
-| `/admin/hr/attendance`        | `AttendanceManagement` (HR)| Admin Auth      | HR attendance tracking |
-| `/admin/hr/settlement`        | `FullFinalSettlement`    | Admin Auth        | Exiting employee full & final settlement |
+| `/admin/roles`                | `RoleManagement`         | Admin Auth        | RBAC Roles, User assignments & audit logs |
+| `/admin/roles/catalog`        | `RoleManagement`         | Admin Auth        | Roles catalog list tab |
+| `/admin/roles/assignments`    | `RoleManagement`         | Admin Auth        | User role assignments tab |
+| `/admin/roles/matrix`         | `RoleManagement`         | Admin Auth        | RBAC permission matrix grid tab |
+| `/admin/roles/audit`          | `RoleManagement`         | Admin Auth        | RBAC audit activity log tab |
+| `/admin/roles/create`         | `RoleManagement`         | Admin Auth        | Create new custom role modal |
+| `/admin/roles/edit/:id`       | `RoleManagement`         | Admin Auth        | Edit custom role modal |
+| `/admin/roles/invite`         | `RoleManagement`         | Admin Auth        | Invite user & assign role modal |
+| `/admin/roles/assign`         | `RoleManagement`         | Admin Auth        | Assign user role modal |
+| `/admin/roles/assignments/edit/:id` | `RoleManagement`   | Admin Auth        | Update user role assignment modal |
+| `/admin/users`                | `RoleManagement`         | Admin Auth        | Users alias for RBAC role management |
+| `/admin/hr/employees`         | `EmploymentDocuments`    | Admin Auth        | Employee directory list tab |
+| `/admin/hr/employees/salary-slips` | `EmploymentDocuments` | Admin Auth       | Employee salary slips tab |
+| `/admin/hr/employees/documents` | `EmploymentDocuments`   | Admin Auth        | Employee documents tab |
+| `/admin/hr/employees/create`  | `EmploymentDocuments`    | Admin Auth        | Add new employee form |
+| `/admin/hr/employees/edit/:id`| `EmploymentDocuments`    | Admin Auth        | Edit employee form |
+| `/admin/hr/leave` / `/admin/hr/leave/applications` | `LeaveManagement` (HR) | Admin Auth | HR leave applications tab |
+| `/admin/hr/leave/balances`    | `LeaveManagement` (HR)   | Admin Auth        | Employee leave balances tab |
+| `/admin/hr/leave/allocate`    | `LeaveManagement` (HR)   | Admin Auth        | Allocate leaves tab |
+| `/admin/hr/attendance` / `/admin/hr/attendance/calendar` | `AttendanceManagement` (HR)| Admin Auth | Company holiday calendar tab |
+| `/admin/hr/attendance/records`| `AttendanceManagement` (HR)| Admin Auth      | View daily punch records tab |
+| `/admin/hr/attendance/summary`| `AttendanceManagement` (HR)| Admin Auth      | Monthly attendance summary tab |
+| `/admin/hr/settlement`        | `FullFinalSettlement`    | Admin Auth        | Exiting employee full & final settlement list |
+| `/admin/hr/settlement/create` | `FullFinalSettlement`    | Admin Auth        | Create exit settlement form |
 | `/admin/hr/tds-report`        | `TDSReport`              | Admin Auth        | Employee TDS report & Form 16 / 24Q |
-| `/admin/hr/performance`       | `PerformanceFeedback`    | Admin Auth        | Employee performance reviews & feedback |
-| `/admin/hr/compensation`      | `CompensationManagement` | Admin Auth        | Employee compensation & salary breakdown |
-| `/admin/hr/policies`          | `PolicyManagement`       | Admin Auth        | HR Policy & SOP management system |
+| `/admin/hr/performance`       | `PerformanceFeedback`    | Admin Auth        | Employee performance reviews & feedback list |
+| `/admin/hr/performance/create`| `PerformanceFeedback`    | Admin Auth        | Create new performance review modal |
+| `/admin/hr/performance/edit/:id` | `PerformanceFeedback` | Admin Auth        | Edit performance review modal |
+| `/admin/hr/compensation` / `/admin/hr/compensation/details` | `CompensationManagement` | Admin Auth | Salary structure list tab |
+| `/admin/hr/compensation/increments` | `CompensationManagement` | Admin Auth   | Salary increments tab |
+| `/admin/hr/compensation/bonuses` | `CompensationManagement` | Admin Auth      | Employee bonuses tab |
+| `/admin/hr/policies`          | `PolicyManagement`       | Admin Auth        | HR Policy & SOP management list |
+| `/admin/hr/policies/create`   | `PolicyManagement`       | Admin Auth        | Create & define policy / SOP editor modal |
+| `/admin/hr/policies/edit/:id` | `PolicyManagement`       | Admin Auth        | Edit policy / SOP editor modal |
 | `/admin/itsm/tickets`         | `AgentTriageDesk`        | Admin Auth        | Support Triage Desk embedded in Admin |
 | `/admin/reporting/*`          | Various Reporting Views  | Admin Auth        | Reporting hub across business verticals |
 | `/employee/login`             | `EmployeeLogin`          | Employee          | Employee portal sign-in |
@@ -226,6 +294,21 @@ const [activeTab, setActiveTab] = useState<'dashboard' | 'invoices' | 'customers
 const [showModal, setShowModal] = useState(false);
 const [modalMode, setModalMode] = useState<'view' | 'edit' | 'add'>('view');
 ```
+
+**Dedicated Subroute Synchronization Pattern:**
+To support deep linking, direct URL access, and browser forward/back buttons for modals, create/edit views, and tabs across Admin & HR modules:
+1. `Router.tsx` defines top-level and nested wildcard catch-all routes:
+   - `/admin/expenses/*`, `/admin/vendors/*`, `/admin/income/*`, `/admin/board-resolutions/*`
+   - `/admin/hr/employees/*`, `/admin/hr/attendance/*`, `/admin/hr/leave/*`, `/admin/hr/settlement/*`, `/admin/hr/performance/*`, `/admin/hr/compensation/*`, `/admin/hr/policies/*`
+2. `SimpleAdminDashboard.tsx` matches routes via `getActiveView(pathname)` with subroute prefix matching (e.g. `pathname.startsWith('/admin/expenses')` returns `'expenses'`).
+3. Each module component imports `useNavigate` and `useLocation` from `react-router-dom`:
+   - Listens to `location.pathname` changes via `useEffect` to activate the corresponding tab, open the create modal/view, or load the entity by ID for edit.
+   - User actions (tab clicks, "New" buttons, edit table actions) call `navigate(...)` instead of solely toggling local state.
+   - Closing modals, cancel buttons, and save callbacks check if the URL contains `/create` or `/edit/` and smoothly navigate back to the module root.
+
+**Entity Reporting Currency Rule (Irish vs Indian Entities):**
+- In `ExpenseManagement.tsx`, INR reporting currency and exchange rate conversion fields are only required and displayed when the active entity's reporting currency is INR and the expense was transacted in a foreign currency (`isIndianEntity && formData.original_currency_code !== 'INR'`).
+- For Irish entities (`EUR`), native transactions do not display or force an "INR Values (Reporting Currency)" conversion block, preventing erroneous EUR to INR auto-conversion.
 
 **Pagination and filtering:**
 ```tsx
@@ -868,6 +951,45 @@ Provides comprehensive document upload, verification status tracking, replacemen
   - `src/components/hr/LeaveManagement.tsx` (`/admin/hr/leave`): `filteredApplications` now also requires the application's `employee_id` to belong to the entity-scoped `employees` list (no currency values — leave is day-based).
   - `src/components/hr/AttendanceManagement.tsx` (`/admin/hr/attendance`): `loadAttendanceRecords()` (the "View Records" tab, single-date across all employees) filters `leaveAttendanceService.getAttendanceByDate()` results to entity employee ids. The Monthly Summary tab was already inherently entity-scoped since it filters by a `selectedEmployee` chosen from the entity-scoped dropdown. `company_holidays` (Holiday Calendar tab) has no `company_settings_id` column and remains global (out of scope — would require a migration).
 
+### Admin Document Library & Multi-Source Storage Management Subsystem
+
+Provides an enterprise-grade centralized document vault and distributed contextual attachment mechanism across the Admin Portal (`/admin/documents` via `DocumentLibrary.tsx`).
+
+- **Entity-Specific Unique Document Identifier (`IND/DOC/XXXX` vs `IRL/DOC/XXXX`):**
+  - Every uploaded document receives an auto-sequenced 4-digit zero-padded identifier prefixed by entity jurisdiction:
+    - **India Entity:** `IND/DOC/XXXX` (e.g., `IND/DOC/0001`, `IND/DOC/0002`).
+    - **Ireland Entity:** `IRL/DOC/XXXX` (e.g., `IRL/DOC/0001`, `IRL/DOC/0002`).
+  - Auto-sequencer (`AdminDocumentService.generateDocumentNumber`) queries the database for existing `${prefix}%` records and increments the highest numerical suffix.
+  - Live identifier preview is displayed interactively in the upload dialog (`DocumentUploadModal.tsx`) when choosing between company entities.
+  - Identifiers and entity flags (`🇮🇳 IND` / `🇮🇪 IRL`) are displayed in the Document Library (Table View, Grid View, Preview Modal) and on record attachment cards.
+- **Dual-Mode Document Attachment & Selection (Income & Expenses):**
+  - Forms throughout the Admin Portal (Additional Income `/admin/income` and Expense Management `/admin/expenses`) integrate `<DocumentAttachmentZone>` with two distinct workflows:
+    1. **Upload New Document:** Direct file picker uploading files directly into Supabase Storage with contextual linkage.
+    2. **Select from Library (`SelectFromLibraryModal.tsx`):** Allows searching, filtering, and selecting pre-existing documents from the Document Library by category, entity (`IND`/`IRL`), or title/filename without duplicating files in storage.
+  - Table rows in Income Management and Expense Management display interactive attached document badges with quick previews and downloads.
+- **Shared Inbound Email Dual-Entity Resolution (`contact@kdadks.com`):**
+  - Because `contact@kdadks.com` is shared across both India and Ireland entities, inbound emails are resolved via a multi-tiered pipeline:
+    1. **High-Confidence Keyword Heuristics:** Scans subject and message body for tags (`[IRL]`, `[IND]`, `KDADKS Ireland`, `KDADKS India`).
+    2. **Tax & Jurisdiction Cues:** Evaluates entity hints (CRO, VAT 3, Revenue.ie, EUR, €, Dublin vs. GSTIN, PAN, INR, ₹, Bengaluru, Mumbai).
+    3. **Ambiguity Handling & 1-Click Association:** If an email is ambiguous, it is saved with `entity_association_status: 'pending_review'`, flagged in the Document Library with an animated `⚠️ Needs Entity` badge, and filtered via a dedicated "Needs Entity Review" toggle. Admins can associate the document to India or Ireland with 1 click using the `AssignEntityModal` (supported for both single records and bulk multi-selection).
+- **Storage Bucket (`admin-documents`):** Dedicated Supabase Storage bucket (25MB file size limit per document, supporting PDF, PNG, JPG, WEBP, SVG, DOC, DOCX, XLS, XLSX, CSV, TXT) with public read and authenticated CRUD RLS policies. Fallback gracefully to `employee-documents` or object URLs if unconfigured.
+- **Three Upload Workflows:**
+  1. **Direct UI Upload:** Single and multi-file drag-and-drop file upload dialog (`DocumentUploadModal.tsx`) with category assignment (`general`, `income_invoice`, `expense_invoice`, `customer_invoice`, `vendor_bill`, `contract_agreement`, `bank_proof`, `tax_compliance`, `receipt`, `identity_proof`, `email_attachment`, `other`), title, description, tags, and entity selection (`useCompanyContext`).
+  2. **Contextual Entity Attachments:** Embedded in forms across the Admin Portal via reusable `<DocumentAttachmentZone>` (Income, Expenses, etc.).
+  3. **Inbound Email Ingestion (`contact@kdadks.com`):**
+     - Netlify serverless webhook function `netlify/functions/inbound-email.js` receives inbound email payloads (e.g. from Exchange, SendGrid Inbound Parse, Postmark, or Mailgun) with automatic entity heuristics.
+     - Extracts base64 attachments, uploads them into Supabase Storage under `email_attachment/`, and records metadata in `documents` with `source: 'email'`, `source_email: from`, `source_email_subject: subject`, `document_number`, and original timestamp.
+     - UI modal `InboundEmailSimulatorModal.tsx` provides setup instructions, copyable address, and an interactive testing simulator allowing staff to test entity auto-detection, force Ireland/India routing, or test unassigned review flows.
+- **Single & Bulk Downloads:**
+  - **Single Download:** Direct or stream download of individual documents (`AdminDocumentService.downloadDocument`).
+  - **Bulk ZIP Download:** Zero-dependency, pure TypeScript client-side PKZIP generator (`src/utils/zipUtils.ts` via `createZipBlob`), calculating standard CRC-32 and packaging selected files into a single `.zip` file (`kdadks_documents_YYYY-MM-DD.zip`) with a live packaging progress dialog.
+  - **Bulk Sequential Download:** Multi-file sequential browser download with non-blocking delays.
+- **Search & Multi-Axis Filtering:** Filter by text search, entity (`All Entities`, `🇮🇳 India IND`, `🇮🇪 Ireland IRL`, `⚠️ Needs Entity Review`), category, source (`ui`, `contextual`, `email`), date of upload (Today, Past 7 Days, Past 30 Days, All Time), sorting (newest/oldest upload, name, size), and view toggle (Table View vs Grid View).
+- **Service Layer (`src/services/adminDocumentService.ts`):** Complete data access layer for document upload, bulk upload, entity resolution (`resolveCompanyEntity`, `generateDocumentNumber`, `detectEntityFromEmail`, `associateDocumentWithEntity`), entity linking (`linkDocumentsToEntity`), querying (`getDocuments`), single/bulk deletion (`deleteDocument`, `bulkDeleteDocuments`), and email ingestion (`ingestEmailDocuments`).
+- **Types (`src/types/adminDocument.ts`):** `AdminDocument`, `DocumentCategory`, `DocumentEntityType`, `DocumentSource`, `DocumentEntityCode`, `EntityAssociationStatus`, `CreateDocumentPayload`, `DocumentFilters`, `InboundEmailPayload`, `BulkDownloadProgress`.
+- **RBAC Module (`SystemModule` & `MODULE_DEFINITIONS`):** `documents` module added under Governance with `view`, `create`, `edit`, `delete`, `export` actions.
+- **Database Migration (`database/migrations/046_admin_document_library.sql`):** Creates `documents` table, performance indexes, RLS policies, and registers `admin-documents` storage bucket.
+
 ---
 
 ## 6. Database Schema
@@ -913,6 +1035,7 @@ The database uses **25+ interconnected tables** with foreign key relationships (
 | `itsm_csat_surveys`     | → itsm_tickets — 5-question rating & comment feedback |
 | `contracts`             | → customers, company_settings — legal contracts, CRO/VAT numbers, milestones |
 | `board_resolutions`     | → company_settings — corporate board resolutions & voting |
+| `documents`             | → company_settings — central Document Library, attachments, inbound emails |
 | `announcements`         | → company_settings — target audience announcements |
 | `subscriptions`         | → customers, company_settings — SUB-YYYY-XXXX recurring plans |
 

@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Plus, Search, Edit, Trash2, X, Filter,
   DollarSign, TrendingUp, Tag, Calendar,
-  CreditCard, FileText, RefreshCw, CheckCircle, ArrowUpCircle
+  CreditCard, FileText, RefreshCw, CheckCircle, ArrowUpCircle, Paperclip
 } from 'lucide-react';
+import { DocumentAttachmentZone } from './documents/DocumentAttachmentZone';
 import {
   financeService,
   ManualTransaction,
@@ -58,7 +60,7 @@ const formatCurrency = (amount: number, currencyCode: string = 'INR') => {
       currency: code,
       maximumFractionDigits: 2
     }).format(amount);
-  } catch (e) {
+  } catch {
     return `${code} ${amount.toFixed(2)}`;
   }
 };
@@ -77,6 +79,8 @@ interface IncomeStats {
 
 
 const IncomeManagement: React.FC = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const { showError, showSuccess } = useToast();
   const { confirm, dialogProps } = useConfirmDialog();
   const { startAction, endAction } = useActionProgress();
@@ -107,6 +111,41 @@ const IncomeManagement: React.FC = () => {
   const [showCategoryModal, setShowCategoryModal] = useState(false);
   const [categoryModalMode, setCategoryModalMode] = useState<'create' | 'edit'>('create');
   const [selectedCategory, setSelectedCategory] = useState<IncomeCategory | null>(null);
+
+  // Route synchronization for /admin/income/create and /admin/income/edit/:id
+  useEffect(() => {
+    const path = location.pathname;
+    if (path === '/admin/income/create') {
+      setActiveTab('income');
+      setEntryModalMode('create');
+      setSelectedEntry(null);
+      setShowEntryModal(true);
+    } else if (path.startsWith('/admin/income/edit/')) {
+      setActiveTab('income');
+      const id = path.replace('/admin/income/edit/', '');
+      const existing = entries.find(e => e.id === id);
+      if (existing) {
+        setEntryModalMode('edit');
+        setSelectedEntry(existing);
+        setShowEntryModal(true);
+      } else {
+        financeService.getTransactionById(id).then(entry => {
+          if (entry) {
+            setEntryModalMode('edit');
+            setSelectedEntry(entry);
+            setShowEntryModal(true);
+          }
+        }).catch(err => {
+          console.error('Failed to load transaction for edit:', err);
+        });
+      }
+    } else if (path === '/admin/income') {
+      if (showEntryModal && (entryModalMode === 'create' || entryModalMode === 'edit')) {
+        setShowEntryModal(false);
+        setSelectedEntry(null);
+      }
+    }
+  }, [location.pathname, entries.length]);
 
   useEffect(() => {
     loadAll();
@@ -189,11 +228,19 @@ const IncomeManagement: React.FC = () => {
     setEntryModalMode(mode);
     setSelectedEntry(entry || null);
     setShowEntryModal(true);
+    if (mode === 'create') {
+      navigate('/admin/income/create');
+    } else if (mode === 'edit' && entry?.id) {
+      navigate(`/admin/income/edit/${entry.id}`);
+    }
   };
 
   const closeEntryModal = () => {
     setShowEntryModal(false);
     setSelectedEntry(null);
+    if (location.pathname.includes('/create') || location.pathname.includes('/edit/')) {
+      navigate('/admin/income');
+    }
   };
 
   const handleSaveEntry = async (data: CreateTransactionData) => {
@@ -546,6 +593,17 @@ const IncomeManagement: React.FC = () => {
                           {entry.description && (
                             <div className="text-xs text-gray-500 truncate max-w-[200px]">{entry.description}</div>
                           )}
+                          {entry.attachments && entry.attachments.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => openEntryModal('view', entry)}
+                              className="inline-flex items-center gap-1 mt-1 text-[11px] font-semibold text-green-700 bg-green-50 hover:bg-green-100 border border-green-200 px-1.5 py-0.5 rounded transition-colors"
+                              title="Click to view attached invoice documents"
+                            >
+                              <Paperclip className="w-3 h-3 text-green-600" />
+                              {entry.attachments.length} invoice{entry.attachments.length > 1 ? 's' : ''}
+                            </button>
+                          )}
                         </td>
                         <td className="px-4 py-3">
                           {entry.category ? (
@@ -730,6 +788,7 @@ const IncomeEntryModal: React.FC<{
         party_name: entry.party_name || '',
         party_type: entry.party_type || 'customer',
         notes: entry.notes || '',
+        attachments: entry.attachments || [],
         company_settings_id: entry.company_settings_id || undefined
       };
     }
@@ -753,6 +812,7 @@ const IncomeEntryModal: React.FC<{
       party_name: '',
       party_type: 'customer',
       notes: '',
+      attachments: [],
       company_settings_id: selectedCompany?.id || undefined
     };
   });
@@ -1034,6 +1094,21 @@ const IncomeEntryModal: React.FC<{
               className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 disabled:bg-gray-50"
               rows={2}
               placeholder="Any additional notes..."
+            />
+          </div>
+
+          {/* Invoices & Document Upload */}
+          <div className="pt-2 border-t border-gray-100">
+            <DocumentAttachmentZone
+              label="Attach Invoices / Supporting Documents"
+              category="income_invoice"
+              entityType="income"
+              entityId={entry?.id}
+              companySettingsId={formData.company_settings_id || selectedCompany?.id}
+              existingAttachments={formData.attachments || []}
+              onChange={(urls) => setFormData(prev => ({ ...prev, attachments: urls }))}
+              isReadOnly={isView}
+              helperText="Attach customer purchase orders, invoices, or bank deposit proofs (stored in Supabase)."
             />
           </div>
 

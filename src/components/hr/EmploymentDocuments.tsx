@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import jsPDF from 'jspdf';
 import {
   Plus,
@@ -78,6 +79,8 @@ type ActiveTab = 'employees' | 'documents' | 'salary-slips' | 'generate-document
 type EmployeeView = 'list' | 'add' | 'edit' | 'view';
 
 const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashboard }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [documents, setDocuments] = useState<EmploymentDocument[]>([]);
   const [salarySlips, setSalarySlips] = useState<SalarySlip[]>([]);
@@ -279,6 +282,42 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
       setLoading(false)
     }
   };
+
+  // Route synchronization
+  useEffect(() => {
+    const path = location.pathname;
+    if (path === '/admin/hr/employees/documents') {
+      setActiveTab('documents');
+    } else if (path === '/admin/hr/employees/salary-slips') {
+      setActiveTab('salary-slips');
+    } else if (path === '/admin/hr/employees/create') {
+      setActiveTab('employees');
+      resetEmployeeForm();
+      setEmployeeView('add');
+    } else if (path.startsWith('/admin/hr/employees/edit/')) {
+      setActiveTab('employees');
+      const id = path.replace('/admin/hr/employees/edit/', '');
+      const existing = employees.find(e => e.id === id);
+      if (existing) {
+        setEmployeeForm(existing);
+        setEmployeeView('edit');
+      } else if (id) {
+        employeeService.getEmployeeById(id).then(emp => {
+          if (emp) {
+            setEmployeeForm(emp);
+            setEmployeeView('edit');
+          }
+        }).catch(err => {
+          console.error('Failed to load employee for edit:', err);
+        });
+      }
+    } else if (path === '/admin/hr/employees' || path === '/admin/hr/employees/list') {
+      setActiveTab('employees');
+      if (employeeView === 'add' || employeeView === 'edit') {
+        setEmployeeView('list');
+      }
+    }
+  }, [location.pathname, employees.length]);
 
   const handleDeleteEmployee = async () => {
     if (!employeeToDelete) return;
@@ -581,6 +620,7 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
       setEmployees([newEmployee, ...employees]);
       setEmployeeView('list');
       resetEmployeeForm();
+      navigate('/admin/hr/employees');
     } catch (err) {
       console.error('Error creating employee:', err);
       showError('Failed to create employee');
@@ -608,6 +648,7 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
       showSuccess('Employee updated successfully');
       setEmployeeView('list');
       resetEmployeeForm();
+      navigate('/admin/hr/employees');
     } catch (err) {
       console.error('Error updating employee:', err);
       showError('Failed to update employee');
@@ -2843,7 +2884,11 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <nav className="flex space-x-2 sm:space-x-4 py-4 overflow-x-auto scrollbar-none">
             <button
-              onClick={() => setActiveTab('employees')}
+              onClick={() => {
+                setActiveTab('employees');
+                setEmployeeView('list');
+                navigate('/admin/hr/employees');
+              }}
               className={`flex items-center px-3 py-2 text-sm font-medium rounded-md ${
                 activeTab === 'employees'
                   ? 'bg-blue-100 text-blue-700'
@@ -2854,7 +2899,10 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
               Employees
             </button>
             <button
-              onClick={() => setActiveTab('documents')}
+              onClick={() => {
+                setActiveTab('documents');
+                navigate('/admin/hr/employees/documents');
+              }}
               className={`flex items-center px-3 py-2 text-sm font-medium rounded-md ${
                 activeTab === 'documents'
                   ? 'bg-blue-100 text-blue-700'
@@ -2865,7 +2913,10 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
               Documents
             </button>
             <button
-              onClick={() => setActiveTab('salary-slips')}
+              onClick={() => {
+                setActiveTab('salary-slips');
+                navigate('/admin/hr/employees/salary-slips');
+              }}
               className={`flex items-center px-3 py-2 text-sm font-medium rounded-md ${
                 activeTab === 'salary-slips'
                   ? 'bg-blue-100 text-blue-700'
@@ -2898,7 +2949,7 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
                 </div>
               </div>
               <button
-                onClick={() => setEmployeeView('add')}
+                onClick={() => navigate('/admin/hr/employees/create')}
                 className="ml-4 flex items-center px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
               >
                 <Plus className="w-5 h-5 mr-2" />
@@ -2972,6 +3023,7 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
                           onClick={() => {
                             setEmployeeForm(employee);
                             setEmployeeView('edit');
+                            navigate(`/admin/hr/employees/edit/${employee.id}`);
                           }}
                           className="text-indigo-600 hover:text-indigo-900 mr-3"
                           title="Edit Employee"
@@ -3552,6 +3604,7 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
                 onClick={() => {
                   resetEmployeeForm();
                   setEmployeeView('list');
+                  navigate('/admin/hr/employees');
                 }}
                 className="text-gray-400 hover:text-gray-600"
               >
@@ -4057,6 +4110,7 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
                 onClick={() => {
                   resetEmployeeForm();
                   setEmployeeView('list');
+                  navigate('/admin/hr/employees');
                 }}
                 className="px-4 py-2 bg-gradient-to-r from-red-500 to-red-600 text-white rounded-md hover:from-red-600 hover:to-red-700 transition-all"
               >
@@ -4419,6 +4473,7 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
                 onClick={() => {
                   resetEmployeeForm();
                   setEmployeeView('list');
+                  navigate('/admin/hr/employees');
                 }}
                 className="text-gray-400 hover:text-gray-600"
               >
@@ -4819,6 +4874,7 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
                 onClick={() => {
                   resetEmployeeForm();
                   setEmployeeView('list');
+                  navigate('/admin/hr/employees');
                 }}
                 className="px-4 py-2 bg-gradient-to-r from-red-500 to-red-600 text-white rounded-md hover:from-red-600 hover:to-red-700 transition-all"
               >

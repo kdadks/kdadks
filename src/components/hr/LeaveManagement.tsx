@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Calendar,
   Plus,
@@ -30,6 +31,8 @@ interface LeaveManagementProps {
 type ActiveTab = 'applications' | 'balances' | 'allocate';
 
 const LeaveManagement: React.FC<LeaveManagementProps> = ({ onBackToDashboard, currentUserId }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const { selectedCompany } = useCompanyContext();
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<ActiveTab>('applications');
@@ -54,6 +57,18 @@ const LeaveManagement: React.FC<LeaveManagementProps> = ({ onBackToDashboard, cu
   const [refreshingBalance, setRefreshingBalance] = useState(false);
   const { showSuccess, showError } = useToast();
   const { startAction, endAction } = useActionProgress();
+
+  // Route synchronization
+  useEffect(() => {
+    const path = location.pathname;
+    if (path === '/admin/hr/leave/balances') {
+      setActiveTab('balances');
+    } else if (path === '/admin/hr/leave/allocate') {
+      setActiveTab('allocate');
+    } else if (path === '/admin/hr/leave/applications' || path === '/admin/hr/leave') {
+      setActiveTab('applications');
+    }
+  }, [location.pathname]);
 
   useEffect(() => {
     loadData();
@@ -268,7 +283,10 @@ const LeaveManagement: React.FC<LeaveManagementProps> = ({ onBackToDashboard, cu
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <nav className="flex space-x-2 sm:space-x-4 py-4 overflow-x-auto scrollbar-none">
             <button
-              onClick={() => setActiveTab('applications')}
+              onClick={() => {
+                setActiveTab('applications');
+                navigate('/admin/hr/leave/applications');
+              }}
               className={`flex items-center px-3 py-2 text-sm font-medium rounded-md ${
                 activeTab === 'applications'
                   ? 'bg-blue-100 text-blue-700'
@@ -279,7 +297,10 @@ const LeaveManagement: React.FC<LeaveManagementProps> = ({ onBackToDashboard, cu
               Leave Applications
             </button>
             <button
-              onClick={() => setActiveTab('balances')}
+              onClick={() => {
+                setActiveTab('balances');
+                navigate('/admin/hr/leave/balances');
+              }}
               className={`flex items-center px-3 py-2 text-sm font-medium rounded-md ${
                 activeTab === 'balances'
                   ? 'bg-blue-100 text-blue-700'
@@ -290,7 +311,10 @@ const LeaveManagement: React.FC<LeaveManagementProps> = ({ onBackToDashboard, cu
               Leave Balances
             </button>
             <button
-              onClick={() => setActiveTab('allocate')}
+              onClick={() => {
+                setActiveTab('allocate');
+                navigate('/admin/hr/leave/allocate');
+              }}
               className={`flex items-center px-3 py-2 text-sm font-medium rounded-md ${
                 activeTab === 'allocate'
                   ? 'bg-blue-100 text-blue-700'

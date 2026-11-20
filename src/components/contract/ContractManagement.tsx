@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { 
   Plus, 
   Search, 
@@ -44,6 +45,8 @@ import type {
 } from '../../types/contract';
 
 const ContractManagement: React.FC = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [stats, setStats] = useState<ContractStatistics | null>(null);
   const [companySettings, setCompanySettings] = useState<CompanySettings | null>(null);
@@ -128,8 +131,95 @@ const ContractManagement: React.FC = () => {
     }
   };
 
+  // ── Route & Deep-Link Synchronization ──────────────────────────────────────
+  useEffect(() => {
+    const path = location.pathname;
+
+    // 1. Create Contract
+    if (path === '/admin/contracts/create') {
+      setShowViewModal(false);
+      setShowEditModal(false);
+      handleCreateContract(false);
+      return;
+    }
+
+    // 2. View Contract
+    const viewMatch = path.match(/\/admin\/contracts\/view\/([^/]+)/);
+    if (viewMatch && viewMatch[1]) {
+      const contractId = viewMatch[1];
+      setShowCreateModal(false);
+      setShowEditModal(false);
+      handleViewContract(contractId, false);
+      return;
+    }
+
+    // 3. Edit Contract
+    const editMatch = path.match(/\/admin\/contracts\/edit\/([^/]+)/);
+    if (editMatch && editMatch[1]) {
+      const contractId = editMatch[1];
+      setShowCreateModal(false);
+      setShowViewModal(false);
+      handleEditContract(contractId, false);
+      return;
+    }
+
+    // 4. Tabs
+    if (path === '/admin/contracts/list' || path === '/admin/contracts/contracts') {
+      setActiveTab('contracts');
+      setShowCreateModal(false);
+      setShowViewModal(false);
+      setShowEditModal(false);
+    } else if (path === '/admin/contracts/templates') {
+      setActiveTab('templates');
+      setShowCreateModal(false);
+      setShowViewModal(false);
+      setShowEditModal(false);
+    } else if (path === '/admin/contracts/dashboard' || path === '/admin/contracts') {
+      setActiveTab('dashboard');
+      setShowCreateModal(false);
+      setShowViewModal(false);
+      setShowEditModal(false);
+    }
+  }, [location.pathname]);
+
+  // Tab Navigation
+  const handleTabChange = (tab: 'dashboard' | 'contracts' | 'templates') => {
+    setActiveTab(tab);
+    if (tab === 'dashboard') {
+      navigate('/admin/contracts/dashboard');
+    } else if (tab === 'contracts') {
+      navigate('/admin/contracts/list');
+    } else if (tab === 'templates') {
+      navigate('/admin/contracts/templates');
+    }
+  };
+
+  const handleCloseCreateModal = () => {
+    setShowCreateModal(false);
+    if (location.pathname.includes('/create')) {
+      navigate('/admin/contracts/list');
+    }
+  };
+
+  const handleCloseViewModal = () => {
+    setShowViewModal(false);
+    setSelectedContract(null);
+    setAuditLogs([]);
+    if (location.pathname.includes('/view/')) {
+      navigate('/admin/contracts/list');
+    }
+  };
+
+  const handleCloseEditModal = () => {
+    setShowEditModal(false);
+    setSelectedContract(null);
+    if (location.pathname.includes('/edit/')) {
+      navigate('/admin/contracts/list');
+    }
+  };
+
   // Handle contract creation
-  const handleCreateContract = () => {
+  const handleCreateContract = (shouldNavigate = true) => {
     const company = selectedCompany || companySettings;
     if (!company) {
       showError('No company selected. Please select a company first.');
@@ -180,6 +270,9 @@ const ContractManagement: React.FC = () => {
       ]
     });
     setShowCreateModal(true);
+    if (shouldNavigate && !location.pathname.endsWith('/create')) {
+      navigate('/admin/contracts/create');
+    }
   };
 
   // Handle save new contract
@@ -192,7 +285,7 @@ const ContractManagement: React.FC = () => {
       const created = await contractService.createContract(dataToSave);
       await contractAuditService.log(created.id, 'create', 'contract', undefined, created.contract_number);
       showSuccess('Contract created successfully');
-      setShowCreateModal(false);
+      handleCloseCreateModal();
       await loadData();
     } catch (err) {
       console.error('Error creating contract:', err);
@@ -202,7 +295,7 @@ const ContractManagement: React.FC = () => {
   };
 
   // Handle contract view
-  const handleViewContract = async (contractId: string) => {
+  const handleViewContract = async (contractId: string, shouldNavigate = true) => {
     try {
       setLoading(true);
       const [contract, logs] = await Promise.all([
@@ -214,6 +307,9 @@ const ContractManagement: React.FC = () => {
         setAuditLogs(logs);
         setShowAuditPanel(false);
         setShowViewModal(true);
+        if (shouldNavigate && !location.pathname.includes(`/contracts/view/${contractId}`)) {
+          navigate(`/admin/contracts/view/${contractId}`);
+        }
       } else {
         showError('Contract not found');
       }
@@ -226,13 +322,16 @@ const ContractManagement: React.FC = () => {
   };
 
   // Handle contract edit
-  const handleEditContract = async (contractId: string) => {
+  const handleEditContract = async (contractId: string, shouldNavigate = true) => {
     try {
       setLoading(true);
       const contract = await contractService.getContractById(contractId);
       if (contract) {
         setSelectedContract(contract);
         setShowEditModal(true);
+        if (shouldNavigate && !location.pathname.includes(`/contracts/edit/${contractId}`)) {
+          navigate(`/admin/contracts/edit/${contractId}`);
+        }
       } else {
         showError('Contract not found');
       }
@@ -251,8 +350,7 @@ const ContractManagement: React.FC = () => {
       await contractService.updateContract(updatedContract);
       await contractAuditService.log(updatedContract.id, 'edit', 'contract', undefined, 'Contract updated');
       showSuccess('Contract updated successfully');
-      setShowEditModal(false);
-      setSelectedContract(null);
+      handleCloseEditModal();
       await loadData();
     } catch (err) {
       console.error('Error updating contract:', err);
@@ -647,7 +745,7 @@ const ContractManagement: React.FC = () => {
             </button>
           </div>
           <button
-            onClick={handleCreateContract}
+            onClick={() => handleCreateContract()}
             className="flex items-center px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700"
           >
             <Plus className="w-4 h-4 mr-2" />
@@ -705,7 +803,7 @@ const ContractManagement: React.FC = () => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex space-x-4 sm:space-x-8 overflow-x-auto scrollbar-none py-1">
             <button
-              onClick={() => setActiveTab('dashboard')}
+              onClick={() => handleTabChange('dashboard')}
               className={`py-4 px-1 border-b-2 font-medium text-sm ${
                 activeTab === 'dashboard'
                   ? 'border-blue-500 text-blue-600'
@@ -715,7 +813,7 @@ const ContractManagement: React.FC = () => {
               Dashboard
             </button>
             <button
-              onClick={() => setActiveTab('contracts')}
+              onClick={() => handleTabChange('contracts')}
               className={`py-4 px-1 border-b-2 font-medium text-sm ${
                 activeTab === 'contracts'
                   ? 'border-blue-500 text-blue-600'
@@ -725,7 +823,7 @@ const ContractManagement: React.FC = () => {
               Contracts
             </button>
             <button
-              onClick={() => setActiveTab('templates')}
+              onClick={() => handleTabChange('templates')}
               className={`py-4 px-1 border-b-2 font-medium text-sm ${
                 activeTab === 'templates'
                   ? 'border-blue-500 text-blue-600'
@@ -759,7 +857,7 @@ const ContractManagement: React.FC = () => {
         <CreateContractModal
           initialData={formData}
           onSave={handleSaveNewContract}
-          onClose={() => setShowCreateModal(false)}
+          onClose={handleCloseCreateModal}
         />
       )}
 
@@ -767,11 +865,7 @@ const ContractManagement: React.FC = () => {
       {showViewModal && selectedContract && (
         <ViewContractModal
           contract={selectedContract}
-          onClose={() => {
-            setShowViewModal(false);
-            setSelectedContract(null);
-            setAuditLogs([]);
-          }}
+          onClose={handleCloseViewModal}
         />
       )}
 
@@ -842,10 +936,7 @@ const ContractManagement: React.FC = () => {
         <EditContractModal
           contract={selectedContract}
           onSave={handleSaveContract}
-          onClose={() => {
-            setShowEditModal(false);
-            setSelectedContract(null);
-          }}
+          onClose={handleCloseEditModal}
         />
       )}
 

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Plus,
   Search,
@@ -71,6 +72,8 @@ const StatusBadge: React.FC<{ status: BoardResolutionStatus }> = ({ status }) =>
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 const BoardResolutionManagement: React.FC = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [resolutions, setResolutions] = useState<BoardResolution[]>([]);
   const [stats, setStats] = useState<BoardResolutionStats>({ total: 0, draft: 0, passed: 0, rejected: 0 });
   const [companySettings, setCompanySettings] = useState<CompanySettings[]>([]);
@@ -132,16 +135,42 @@ const BoardResolutionManagement: React.FC = () => {
   // Reset to page 1 when filters change
   useEffect(() => { setCurrentPage(1); }, [filterStatus, searchTerm]);
 
+  // Route synchronization
+  useEffect(() => {
+    const path = location.pathname;
+    if (path === '/admin/board-resolutions/create') {
+      openCreateModal(false);
+    } else if (path.startsWith('/admin/board-resolutions/edit/')) {
+      const id = path.replace('/admin/board-resolutions/edit/', '');
+      const existing = resolutions.find(r => r.id === id);
+      if (existing) {
+        openEditModal(existing, false);
+      } else if (id) {
+        boardResolutionService.getResolutionById(id).then(res => {
+          if (res) openEditModal(res, false);
+        }).catch(err => {
+          console.error('Failed to load resolution for edit:', err);
+        });
+      }
+    } else if (path === '/admin/board-resolutions') {
+      if (showFormModal) {
+        setShowFormModal(false);
+        setEditingResolution(null);
+      }
+    }
+  }, [location.pathname, resolutions.length]);
+
   // ─── Form helpers ────────────────────────────────────────────────────────
 
-  const openCreateModal = () => {
+  const openCreateModal = (shouldNavigate = true) => {
     setEditingResolution(null);
     setFormData({ ...EMPTY_FORM, resolution_date: new Date().toISOString().split('T')[0] });
     setCustomAction('');
     setShowFormModal(true);
+    if (shouldNavigate) navigate('/admin/board-resolutions/create');
   };
 
-  const openEditModal = (resolution: BoardResolution) => {
+  const openEditModal = (resolution: BoardResolution, shouldNavigate = true) => {
     setEditingResolution(resolution);
     const isCustom = !BOARD_ACTIONS.includes(resolution.board_action as typeof BOARD_ACTIONS[number]);
     setCustomAction(isCustom ? resolution.board_action : '');
@@ -160,6 +189,15 @@ const BoardResolutionManagement: React.FC = () => {
       notes: resolution.notes || '',
     });
     setShowFormModal(true);
+    if (shouldNavigate) navigate(`/admin/board-resolutions/edit/${resolution.id}`);
+  };
+
+  const closeFormModal = () => {
+    setShowFormModal(false);
+    setEditingResolution(null);
+    if (location.pathname.includes('/create') || location.pathname.includes('/edit/')) {
+      navigate('/admin/board-resolutions');
+    }
   };
 
   const handleFormChange = (field: keyof CreateBoardResolutionData, value: unknown) => {
@@ -212,7 +250,7 @@ const BoardResolutionManagement: React.FC = () => {
         await boardResolutionService.createResolution(payload);
         showSuccess('Resolution created successfully.');
       }
-      setShowFormModal(false);
+      closeFormModal();
       loadData();
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Failed to save resolution.');
@@ -408,7 +446,7 @@ const BoardResolutionManagement: React.FC = () => {
           <p className="text-sm text-gray-500 mt-1">Manage formal board resolutions linked to board actions</p>
         </div>
         <button
-          onClick={openCreateModal}
+          onClick={() => openCreateModal()}
           className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-md hover:bg-blue-700 transition-colors"
         >
           <Plus className="w-4 h-4" />
@@ -477,7 +515,7 @@ const BoardResolutionManagement: React.FC = () => {
           <div className="flex flex-col items-center justify-center h-40 text-gray-400">
             <FileText className="w-10 h-10 mb-2" />
             <p className="text-sm">No resolutions found</p>
-            <button onClick={openCreateModal} className="mt-3 text-sm text-blue-600 hover:underline">
+            <button onClick={() => openCreateModal()} className="mt-3 text-sm text-blue-600 hover:underline">
               Create the first resolution
             </button>
           </div>
@@ -584,7 +622,7 @@ const BoardResolutionManagement: React.FC = () => {
               <h3 className="text-lg font-semibold text-gray-900">
                 {editingResolution ? 'Edit Board Resolution' : 'New Board Resolution'}
               </h3>
-              <button onClick={() => setShowFormModal(false)} className="text-gray-400 hover:text-gray-600">
+              <button onClick={closeFormModal} className="text-gray-400 hover:text-gray-600">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -788,7 +826,7 @@ const BoardResolutionManagement: React.FC = () => {
             {/* Modal footer */}
             <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-gray-200 bg-gray-50 rounded-b-xl">
               <button
-                onClick={() => setShowFormModal(false)}
+                onClick={closeFormModal}
                 className="px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-100"
               >
                 Cancel

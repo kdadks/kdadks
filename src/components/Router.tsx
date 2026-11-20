@@ -215,35 +215,169 @@ const Router = () => {
               <Route path="/admin/invoices/list" element={<SimpleAdminDashboard />} />
               <Route path="/admin/invoices/new" element={<SimpleAdminDashboard />} />
               <Route path="/admin/payments" element={<SimpleAdminDashboard />} />
+              {/* Quotes routes */}
               <Route path="/admin/quotes" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/quotes/dashboard" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/quotes/list" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/quotes/quotes" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/quotes/create" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/quotes/new" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/quotes/view/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/quotes/edit/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/quotes/*" element={<SimpleAdminDashboard />} />
+
+              {/* Contracts routes */}
               <Route path="/admin/contracts" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/contracts/dashboard" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/contracts/list" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/contracts/contracts" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/contracts/templates" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/contracts/create" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/contracts/view/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/contracts/edit/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/contracts/*" element={<SimpleAdminDashboard />} />
               <Route path="/admin/rate-cards" element={<SimpleAdminDashboard />} />
               <Route path="/admin/announcements" element={<SimpleAdminDashboard />} />
+              
+              {/* Expense & Vendor routes */}
               <Route path="/admin/expenses" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/expenses/create" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/expenses/edit/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/expenses/vendors" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/expenses/vendors/create" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/expenses/vendors/edit/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/expenses/*" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/vendors" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/vendors/create" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/vendors/edit/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/vendors/*" element={<SimpleAdminDashboard />} />
+
+              {/* Income routes */}
               <Route path="/admin/income" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/income/create" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/income/edit/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/income/*" element={<SimpleAdminDashboard />} />
+
               <Route path="/admin/finance" element={<SimpleAdminDashboard />} />
               <Route path="/admin/finance/gst" element={<SimpleAdminDashboard />} />
               <Route path="/admin/finance/vat" element={<SimpleAdminDashboard />} />
               <Route path="/admin/gst" element={<SimpleAdminDashboard />} />
               <Route path="/admin/vat" element={<SimpleAdminDashboard />} />
+
+              {/* HR routes with dedicated tab & action routes */}
               <Route path="/admin/hr/employees" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/employees/list" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/employees/salary-slips" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/employees/documents" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/employees/create" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/employees/edit/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/employees/*" element={<SimpleAdminDashboard />} />
+
               <Route path="/admin/hr/leave" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/leave/applications" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/leave/balances" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/leave/allocate" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/leave/*" element={<SimpleAdminDashboard />} />
+
               <Route path="/admin/hr/attendance" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/attendance/calendar" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/attendance/records" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/attendance/summary" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/attendance/*" element={<SimpleAdminDashboard />} />
+
               <Route path="/admin/hr/settlement" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/settlement/create" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/settlement/edit/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/settlement/*" element={<SimpleAdminDashboard />} />
+
               <Route path="/admin/hr/tds-report" element={<SimpleAdminDashboard />} />
+
               <Route path="/admin/hr/performance" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/performance/create" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/performance/edit/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/performance/*" element={<SimpleAdminDashboard />} />
+
               <Route path="/admin/hr/compensation" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/compensation/details" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/compensation/increments" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/compensation/bonuses" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/compensation/*" element={<SimpleAdminDashboard />} />
+
               <Route path="/admin/hr/policies" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/policies/create" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/policies/edit/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/hr/policies/*" element={<SimpleAdminDashboard />} />
+
               <Route path="/admin/itsm/tickets" element={<SimpleAdminDashboard />} />
+
+              {/* Subscriptions routes */}
               <Route path="/admin/subscriptions" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/subscriptions/plans" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/subscriptions/plans/create" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/subscriptions/plans/edit/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/subscriptions/plan/create" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/subscriptions/plan/edit/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/subscriptions/list" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/subscriptions/subscriptions" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/subscriptions/create" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/subscriptions/edit/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/subscriptions/subscriptions/create" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/subscriptions/subscriptions/edit/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/subscriptions/*" element={<SimpleAdminDashboard />} />
+
+              {/* Board Resolutions routes */}
               <Route path="/admin/board-resolutions" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/board-resolutions/create" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/board-resolutions/edit/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/board-resolutions/*" element={<SimpleAdminDashboard />} />
+
+              <Route path="/admin/documents" element={<SimpleAdminDashboard />} />
               <Route path="/admin/settings" element={<SimpleAdminDashboard />} />
+              {/* Roles & RBAC routes */}
               <Route path="/admin/roles" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/roles/catalog" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/roles/assignments" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/roles/matrix" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/roles/audit" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/roles/create" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/roles/edit/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/roles/invite" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/roles/assign" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/roles/assignments/edit/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/roles/*" element={<SimpleAdminDashboard />} />
               <Route path="/admin/users" element={<SimpleAdminDashboard />} />
+
+              {/* Customer routes */}
               <Route path="/admin/customers" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/customers/create" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/customers/view/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/customers/edit/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/customers/*" element={<SimpleAdminDashboard />} />
               <Route path="/admin/customer-360" element={<SimpleAdminDashboard />} />
+
+              {/* Lead routes */}
               <Route path="/admin/leads" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/leads/dashboard" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/leads/list" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/leads/leads" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/leads/tasks" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/leads/timeline" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/leads/create" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/leads/add" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/leads/view/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/leads/edit/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/leads/*" element={<SimpleAdminDashboard />} />
+
+              {/* Opportunity routes */}
               <Route path="/admin/opportunities" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/opportunities/dashboard" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/opportunities/list" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/opportunities/opportunities" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/opportunities/create" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/opportunities/new" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/opportunities/view/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/opportunities/edit/:id" element={<SimpleAdminDashboard />} />
+              <Route path="/admin/opportunities/*" element={<SimpleAdminDashboard />} />
               <Route path="/admin/products" element={<SimpleAdminDashboard />} />
               
               {/* Customer Self-Service Support & Invoices Portal routes */}

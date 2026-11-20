@@ -27,6 +27,7 @@ import {
   LayoutDashboard,
   Layers,
   Gavel,
+  Folder,
   Settings,
   Mail,
   UserCheck,
@@ -71,6 +72,7 @@ const FinanceManagement = lazy(() => import('./FinanceManagement'))
 const IncomeManagement = lazy(() => import('./IncomeManagement'))
 const SubscriptionManagement = lazy(() => import('./SubscriptionManagement'))
 const BoardResolutionManagement = lazy(() => import('../boardResolution/BoardResolutionManagement'))
+const DocumentLibrary = lazy(() => import('./documents/DocumentLibrary').then(m => ({ default: m.DocumentLibrary })))
 const InvoiceSettings = lazy(() => import('./InvoiceSettings'))
 const RoleManagement = lazy(() => import('./roles/RoleManagement').then(m => ({ default: m.RoleManagement })))
 const CustomerReporting = lazy(() => import('./reporting/CustomerReporting'))
@@ -117,7 +119,7 @@ interface DashboardStats {
   settlements: number;
 }
 
-type ActiveView = 'dashboard' | 'invoices' | 'payments' | 'quotes' | 'contracts' | 'rate-cards' | 'announcements' | 'expenses' | 'income' | 'finance' | 'finance-gst' | 'finance-vat' | 'hr-employees' | 'hr-leave' | 'hr-attendance' | 'hr-settlement' | 'hr-tds-report' | 'hr-performance' | 'hr-compensation' | 'hr-policies' | 'itsm-tickets' | 'subscriptions' | 'board-resolutions' | 'settings' | 'roles' | 'users' | 'customers' | 'customer-360' | 'leads' | 'opportunities' | 'products' | 'reporting-hub' | 'reporting-customers' | 'reporting-leads' | 'reporting-opportunities' | 'reporting-subscriptions' | 'reporting-quotes' | 'reporting-invoices' | 'reporting-hr' | 'reporting-hr-attendance' | 'reporting-hr-leave' | 'reporting-hr-compensation' | 'reporting-hr-performance';
+type ActiveView = 'dashboard' | 'invoices' | 'payments' | 'quotes' | 'contracts' | 'rate-cards' | 'announcements' | 'expenses' | 'income' | 'finance' | 'finance-gst' | 'finance-vat' | 'hr-employees' | 'hr-leave' | 'hr-attendance' | 'hr-settlement' | 'hr-tds-report' | 'hr-performance' | 'hr-compensation' | 'hr-policies' | 'itsm-tickets' | 'subscriptions' | 'board-resolutions' | 'documents' | 'settings' | 'roles' | 'users' | 'customers' | 'customer-360' | 'leads' | 'opportunities' | 'products' | 'reporting-hub' | 'reporting-customers' | 'reporting-leads' | 'reporting-opportunities' | 'reporting-subscriptions' | 'reporting-quotes' | 'reporting-invoices' | 'reporting-hr' | 'reporting-hr-attendance' | 'reporting-hr-leave' | 'reporting-hr-compensation' | 'reporting-hr-performance';
 
 // Menu section types
 type MenuSection = 'sales' | 'customers' | 'catalog' | 'billing' | 'finance' | 'hr' | 'communication' | 'governance' | 'reporting' | 'configuration' | 'servicedesk';
@@ -229,9 +231,17 @@ const SimpleAdminDashboard: React.FC = () => {
     '/admin/hr/policies': 'hr-policies',
     '/admin/itsm/tickets': 'itsm-tickets',
     '/admin/subscriptions': 'subscriptions',
+    '/admin/subscriptions/plans': 'subscriptions',
+    '/admin/subscriptions/subscriptions': 'subscriptions',
+    '/admin/subscriptions/list': 'subscriptions',
     '/admin/board-resolutions': 'board-resolutions',
+    '/admin/documents': 'documents',
     '/admin/settings': 'settings',
     '/admin/roles': 'roles',
+    '/admin/roles/catalog': 'roles',
+    '/admin/roles/assignments': 'roles',
+    '/admin/roles/matrix': 'roles',
+    '/admin/roles/audit': 'roles',
     '/admin/users': 'users',
     '/admin/customers': 'customers',
     '/admin/customer-360': 'customer-360',
@@ -252,7 +262,36 @@ const SimpleAdminDashboard: React.FC = () => {
     '/admin/reporting/hr/compensation': 'reporting-hr-compensation',
     '/admin/reporting/hr/performance': 'reporting-hr-performance',
   }
-  const activeView: ActiveView = pathToView[location.pathname] ?? 'dashboard'
+
+  const getActiveView = (pathname: string): ActiveView => {
+    if (pathToView[pathname]) return pathToView[pathname];
+
+    // Prefix matches for subroutes and parameterized actions
+    if (pathname.startsWith('/admin/expenses') || pathname.startsWith('/admin/vendors')) return 'expenses';
+    if (pathname.startsWith('/admin/income')) return 'income';
+    if (pathname.startsWith('/admin/hr/employees')) return 'hr-employees';
+    if (pathname.startsWith('/admin/hr/attendance')) return 'hr-attendance';
+    if (pathname.startsWith('/admin/hr/leave')) return 'hr-leave';
+    if (pathname.startsWith('/admin/hr/compensation')) return 'hr-compensation';
+    if (pathname.startsWith('/admin/hr/settlement')) return 'hr-settlement';
+    if (pathname.startsWith('/admin/hr/performance')) return 'hr-performance';
+    if (pathname.startsWith('/admin/hr/policies')) return 'hr-policies';
+    if (pathname.startsWith('/admin/board-resolutions')) return 'board-resolutions';
+    if (pathname.startsWith('/admin/invoices')) return 'invoices';
+    if (pathname.startsWith('/admin/quotes')) return 'quotes';
+    if (pathname.startsWith('/admin/contracts')) return 'contracts';
+    if (pathname.startsWith('/admin/products')) return 'products';
+    if (pathname.startsWith('/admin/customers')) return 'customers';
+    if (pathname.startsWith('/admin/leads')) return 'leads';
+    if (pathname.startsWith('/admin/opportunities')) return 'opportunities';
+    if (pathname.startsWith('/admin/subscriptions')) return 'subscriptions';
+    if (pathname.startsWith('/admin/documents')) return 'documents';
+    if (pathname.startsWith('/admin/roles')) return 'roles';
+
+    return 'dashboard';
+  };
+
+  const activeView: ActiveView = getActiveView(location.pathname)
   const { can, currentRole, isSuperAdmin } = useRolePermissions()
 
   const viewModuleMap: Partial<Record<ActiveView, SystemModule>> = {
@@ -287,6 +326,7 @@ const SimpleAdminDashboard: React.FC = () => {
     'subscriptions': 'subscriptions',
     'reporting-subscriptions': 'reporting',
     'board-resolutions': 'board_resolutions',
+    'documents': 'documents',
     'settings': 'settings',
     'roles': 'roles',
     'users': 'roles',
@@ -654,6 +694,8 @@ const SimpleAdminDashboard: React.FC = () => {
         return <SubscriptionReporting />;
       case 'board-resolutions':
         return <BoardResolutionManagement />;
+      case 'documents':
+        return <DocumentLibrary />;
       case 'settings':
         return <InvoiceSettings />;
       case 'roles':
@@ -1377,20 +1419,36 @@ const SimpleAdminDashboard: React.FC = () => {
             </li>
 
             {(openSections.governance || !isExpanded) && (
-              <li>
-                <button
-                  onClick={() => handleNav('/admin/board-resolutions')}
-                  title={!isExpanded ? 'Board Resolutions' : undefined}
-                  className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                    activeView === 'board-resolutions'
-                      ? 'bg-blue-100 text-blue-700'
-                      : 'text-gray-700 hover:bg-gray-100'
-                  }`}
-                >
-                  <Gavel className="w-5 h-5 flex-shrink-0" />
-                  {isExpanded && <span className="ml-3 truncate">Board Resolutions</span>}
-                </button>
-              </li>
+              <>
+                <li>
+                  <button
+                    onClick={() => handleNav('/admin/board-resolutions')}
+                    title={!isExpanded ? 'Board Resolutions' : undefined}
+                    className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                      activeView === 'board-resolutions'
+                        ? 'bg-blue-100 text-blue-700'
+                        : 'text-gray-700 hover:bg-gray-100'
+                    }`}
+                  >
+                    <Gavel className="w-5 h-5 flex-shrink-0" />
+                    {isExpanded && <span className="ml-3 truncate">Board Resolutions</span>}
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => handleNav('/admin/documents')}
+                    title={!isExpanded ? 'Document Library' : undefined}
+                    className={`w-full flex items-center ${!isExpanded ? 'justify-center' : ''} px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                      activeView === 'documents'
+                        ? 'bg-blue-100 text-blue-700'
+                        : 'text-gray-700 hover:bg-gray-100'
+                    }`}
+                  >
+                    <Folder className="w-5 h-5 flex-shrink-0" />
+                    {isExpanded && <span className="ml-3 truncate">Document Library</span>}
+                  </button>
+                </li>
+              </>
             )}
           </>
         )}

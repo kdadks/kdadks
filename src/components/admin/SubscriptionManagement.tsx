@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Plus,
   Edit,
@@ -234,6 +235,8 @@ interface SubscriptionManagementProps {
 }
 
 const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const { selectedCompany, companies } = useCompanyContext();
   const [activeTab, setActiveTab] = useState<ActiveTab>('plans');
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
@@ -299,15 +302,29 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
     ? []
     : subscriptionService.getExpiringSoon(subscriptions);
 
+  // ── Tab Navigation ─────────────────────────────────────────────────────────
+
+  const handleTabChange = (tab: ActiveTab) => {
+    setActiveTab(tab);
+    if (tab === 'plans') {
+      navigate('/admin/subscriptions/plans');
+    } else {
+      navigate('/admin/subscriptions/subscriptions');
+    }
+  };
+
   // ── Plan handlers ──────────────────────────────────────────────────────────
 
-  const openCreatePlan = () => {
+  const openCreatePlan = (shouldNavigate = true) => {
     setEditingPlan(null);
     setPlanForm(emptyPlanForm());
     setShowPlanModal(true);
+    if (shouldNavigate && !location.pathname.includes('/plans/create') && !location.pathname.includes('/plan/create')) {
+      navigate('/admin/subscriptions/plans/create');
+    }
   };
 
-  const openEditPlan = (plan: SubscriptionPlan) => {
+  const openEditPlan = (plan: SubscriptionPlan, shouldNavigate = true) => {
     setEditingPlan(plan);
     setPlanForm({
       name: plan.name,
@@ -318,6 +335,22 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
       plan_type: plan.plan_type,
     });
     setShowPlanModal(true);
+    if (shouldNavigate && !location.pathname.includes(`/plans/edit/${plan.id}`) && !location.pathname.includes(`/plan/edit/${plan.id}`)) {
+      navigate(`/admin/subscriptions/plans/edit/${plan.id}`);
+    }
+  };
+
+  const closePlanModal = () => {
+    setShowPlanModal(false);
+    setEditingPlan(null);
+    if (
+      location.pathname.includes('/plans/create') ||
+      location.pathname.includes('/plans/edit') ||
+      location.pathname.includes('/plan/create') ||
+      location.pathname.includes('/plan/edit')
+    ) {
+      navigate('/admin/subscriptions/plans');
+    }
   };
 
   const savePlan = async () => {
@@ -335,7 +368,7 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
         });
         showSuccess('Plan created');
       }
-      setShowPlanModal(false);
+      closePlanModal();
       loadData();
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Failed to save plan');
@@ -377,9 +410,22 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
 
   // ── Create subscription handler ────────────────────────────────────────────
 
-  const openCreateSub = () => {
-    setSubForm(emptySubForm());
+  const openCreateSub = (shouldNavigate = true, defaultCustomerId?: string) => {
+    setSubForm({
+      ...emptySubForm(),
+      customer_id: defaultCustomerId || '',
+    });
     setShowSubModal(true);
+    if (shouldNavigate && !location.pathname.endsWith('/create')) {
+      navigate('/admin/subscriptions/create');
+    }
+  };
+
+  const closeSubModal = () => {
+    setShowSubModal(false);
+    if (location.pathname.includes('/create')) {
+      navigate('/admin/subscriptions/subscriptions');
+    }
   };
 
   const saveSub = async () => {
@@ -393,7 +439,7 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
         company_settings_id: selectedCompany?.id,
       });
       showSuccess('Subscription created');
-      setShowSubModal(false);
+      closeSubModal();
       loadData();
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Failed to create subscription');
@@ -404,7 +450,7 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
 
   // ── Edit subscription handler ──────────────────────────────────────────────
 
-  const openEditSub = (sub: CustomerSubscription) => {
+  const openEditSub = (sub: CustomerSubscription, shouldNavigate = true) => {
     setEditingSubscription(sub);
     setEditSubForm({
       plan_id: sub.plan_id,
@@ -413,6 +459,17 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
       next_billing_date: sub.next_billing_date,
     });
     setShowEditSubModal(true);
+    if (shouldNavigate && !location.pathname.includes(`/subscriptions/edit/${sub.id}`) && !location.pathname.includes(`/admin/subscriptions/edit/${sub.id}`)) {
+      navigate(`/admin/subscriptions/edit/${sub.id}`);
+    }
+  };
+
+  const closeEditSubModal = () => {
+    setShowEditSubModal(false);
+    setEditingSubscription(null);
+    if (location.pathname.includes('/edit/')) {
+      navigate('/admin/subscriptions/subscriptions');
+    }
   };
 
   const saveEditSub = async () => {
@@ -428,7 +485,7 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
         next_billing_date: editSubForm.next_billing_date,
       });
       showSuccess('Subscription updated');
-      setShowEditSubModal(false);
+      closeEditSubModal();
       loadData();
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Failed to update subscription');
@@ -436,6 +493,133 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
       setEditSubSaving(false);
     }
   };
+
+  // ── Route & Deep-Link Synchronization ──────────────────────────────────────
+
+  useEffect(() => {
+    const path = location.pathname;
+    const searchParams = new URLSearchParams(location.search);
+    const actionParam = searchParams.get('action');
+    const customerIdParam = searchParams.get('customerId');
+
+    // 1. Create Plan route
+    if (path === '/admin/subscriptions/plans/create' || path === '/admin/subscriptions/plan/create') {
+      setActiveTab('plans');
+      setShowSubModal(false);
+      setShowEditSubModal(false);
+      setEditingPlan(null);
+      setPlanForm(emptyPlanForm());
+      setShowPlanModal(true);
+      return;
+    }
+
+    // 2. Edit Plan route
+    const planEditMatch = path.match(/\/(?:plans|plan)\/edit\/([^/]+)/);
+    if (planEditMatch && planEditMatch[1]) {
+      const planId = planEditMatch[1];
+      setActiveTab('plans');
+      setShowSubModal(false);
+      setShowEditSubModal(false);
+      const targetPlan = plans.find(p => p.id === planId);
+      if (targetPlan) {
+        setEditingPlan(targetPlan);
+        setPlanForm({
+          name: targetPlan.name,
+          description: targetPlan.description || '',
+          price: targetPlan.price,
+          currency_code: targetPlan.currency_code,
+          billing_interval: targetPlan.billing_interval,
+          plan_type: targetPlan.plan_type,
+        });
+        setShowPlanModal(true);
+      } else if (!loading) {
+        subscriptionService.getPlanById(planId).then(fetchedPlan => {
+          if (fetchedPlan) {
+            setEditingPlan(fetchedPlan);
+            setPlanForm({
+              name: fetchedPlan.name,
+              description: fetchedPlan.description || '',
+              price: fetchedPlan.price,
+              currency_code: fetchedPlan.currency_code,
+              billing_interval: fetchedPlan.billing_interval,
+              plan_type: fetchedPlan.plan_type,
+            });
+            setShowPlanModal(true);
+          }
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    // 3. Create Subscription route or ?action=create
+    if (
+      path === '/admin/subscriptions/create' ||
+      path === '/admin/subscriptions/subscriptions/create' ||
+      (path === '/admin/subscriptions' && actionParam === 'create')
+    ) {
+      setActiveTab('subscriptions');
+      setShowPlanModal(false);
+      setShowEditSubModal(false);
+      setSubForm(f => ({
+        ...emptySubForm(),
+        customer_id: customerIdParam || f.customer_id || '',
+      }));
+      setShowSubModal(true);
+      return;
+    }
+
+    // 4. Edit Subscription route
+    const subEditMatch = path.match(/\/subscriptions\/(?:subscriptions\/)?edit\/([^/]+)/) ||
+                         path.match(/\/admin\/subscriptions\/edit\/([^/]+)/);
+    if (subEditMatch && subEditMatch[1]) {
+      const subId = subEditMatch[1];
+      setActiveTab('subscriptions');
+      setShowPlanModal(false);
+      setShowSubModal(false);
+      const targetSub = subscriptions.find(s => s.id === subId);
+      if (targetSub) {
+        setEditingSubscription(targetSub);
+        setEditSubForm({
+          plan_id: targetSub.plan_id,
+          end_date: targetSub.end_date || '',
+          notes: targetSub.notes || '',
+          next_billing_date: targetSub.next_billing_date,
+        });
+        setShowEditSubModal(true);
+      } else if (!loading) {
+        subscriptionService.getSubscriptionById(subId).then(fetchedSub => {
+          if (fetchedSub) {
+            setEditingSubscription(fetchedSub);
+            setEditSubForm({
+              plan_id: fetchedSub.plan_id,
+              end_date: fetchedSub.end_date || '',
+              notes: fetchedSub.notes || '',
+              next_billing_date: fetchedSub.next_billing_date,
+            });
+            setShowEditSubModal(true);
+          }
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    // 5. Tab routes
+    if (path === '/admin/subscriptions/subscriptions' || path === '/admin/subscriptions/list') {
+      setActiveTab('subscriptions');
+      setShowPlanModal(false);
+      setShowSubModal(false);
+      setShowEditSubModal(false);
+    } else if (path === '/admin/subscriptions/plans') {
+      setActiveTab('plans');
+      setShowPlanModal(false);
+      setShowSubModal(false);
+      setShowEditSubModal(false);
+    } else if (path === '/admin/subscriptions') {
+      setShowPlanModal(false);
+      setShowSubModal(false);
+      setShowEditSubModal(false);
+    }
+  }, [location.pathname, location.search, plans, subscriptions, loading]);
 
   // ── Status change handler ──────────────────────────────────────────────────
 
@@ -588,7 +772,7 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
           {(['plans', 'subscriptions'] as const).map(tab => (
             <button
               key={tab}
-              onClick={() => setActiveTab(tab)}
+              onClick={() => handleTabChange(tab)}
               className={`relative px-4 py-3 text-sm font-medium border-b-2 transition-colors capitalize ${
                 activeTab === tab
                   ? 'border-blue-600 text-blue-600'
@@ -626,7 +810,7 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
               <h2 className="text-lg font-semibold text-gray-900">
                 {editingPlan ? 'Edit Plan' : 'Create Plan'}
               </h2>
-              <button onClick={() => setShowPlanModal(false)} className="text-gray-400 hover:text-gray-600">
+              <button onClick={closePlanModal} className="text-gray-400 hover:text-gray-600">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -699,7 +883,7 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
             </div>
             <div className="px-6 py-4 border-t border-gray-200 flex justify-end gap-3">
               <button
-                onClick={() => setShowPlanModal(false)}
+                onClick={closePlanModal}
                 className="px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50"
               >
                 Cancel
@@ -723,7 +907,7 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
           <div className="bg-white rounded-xl shadow-xl w-full max-w-lg">
             <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
               <h2 className="text-lg font-semibold text-gray-900">Create Subscription</h2>
-              <button onClick={() => setShowSubModal(false)} className="text-gray-400 hover:text-gray-600">
+              <button onClick={closeSubModal} className="text-gray-400 hover:text-gray-600">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -802,7 +986,7 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
             </div>
             <div className="px-6 py-4 border-t border-gray-200 flex justify-end gap-3">
               <button
-                onClick={() => setShowSubModal(false)}
+                onClick={closeSubModal}
                 className="px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50"
               >
                 Cancel
@@ -831,7 +1015,7 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
                   {editingSubscription.customer?.company_name || editingSubscription.customer?.contact_person}
                 </p>
               </div>
-              <button onClick={() => setShowEditSubModal(false)} className="text-gray-400 hover:text-gray-600">
+              <button onClick={closeEditSubModal} className="text-gray-400 hover:text-gray-600">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -889,7 +1073,7 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
             </div>
             <div className="px-6 py-4 border-t border-gray-200 flex justify-end gap-3">
               <button
-                onClick={() => setShowEditSubModal(false)}
+                onClick={closeEditSubModal}
                 className="px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50"
               >
                 Cancel
@@ -920,7 +1104,7 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-base font-semibold text-gray-900">Subscription Plans</h2>
           <button
-            onClick={openCreatePlan}
+            onClick={() => openCreatePlan()}
             className="flex items-center gap-2 px-4 py-2 text-sm text-white bg-blue-600 rounded-lg hover:bg-blue-700"
           >
             <Plus className="w-4 h-4" /> New Plan
@@ -931,7 +1115,7 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
           <div className="bg-white rounded-xl border border-gray-200 py-16 text-center">
             <Package className="w-10 h-10 text-gray-300 mx-auto mb-3" />
             <p className="text-gray-500 text-sm">No plans yet. Create your first subscription plan.</p>
-            <button onClick={openCreatePlan} className="mt-4 px-4 py-2 text-sm text-white bg-blue-600 rounded-lg hover:bg-blue-700">
+            <button onClick={() => openCreatePlan()} className="mt-4 px-4 py-2 text-sm text-white bg-blue-600 rounded-lg hover:bg-blue-700">
               Create Plan
             </button>
           </div>
@@ -1022,7 +1206,7 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
                <FileText className="w-4 h-4" /> Generate Draft Invoices
              </button>
              <button
-               onClick={openCreateSub}
+               onClick={() => openCreateSub()}
                className="flex items-center gap-2 px-4 py-2 text-sm text-white bg-blue-600 rounded-lg hover:bg-blue-700"
              >
                <Plus className="w-4 h-4" /> New Subscription
@@ -1034,7 +1218,7 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
           <div className="bg-white rounded-xl border border-gray-200 py-16 text-center">
             <Users className="w-10 h-10 text-gray-300 mx-auto mb-3" />
             <p className="text-gray-500 text-sm">No subscriptions found.</p>
-            <button onClick={openCreateSub} className="mt-4 px-4 py-2 text-sm text-white bg-blue-600 rounded-lg hover:bg-blue-700">
+            <button onClick={() => openCreateSub()} className="mt-4 px-4 py-2 text-sm text-white bg-blue-600 rounded-lg hover:bg-blue-700">
               Create Subscription
             </button>
           </div>

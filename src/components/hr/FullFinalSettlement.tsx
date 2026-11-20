@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   ArrowLeft,
   Plus,
@@ -36,6 +37,8 @@ type ActiveView = 'list' | 'create' | 'view' | 'edit' | 'preview';
 const FullFinalSettlementComponent: React.FC<FullFinalSettlementProps> = ({
   onBackToDashboard
 }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const { selectedCompany } = useCompanyContext();
   const [settlements, setSettlements] = useState<FullFinalSettlement[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -49,6 +52,18 @@ const FullFinalSettlementComponent: React.FC<FullFinalSettlementProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const { showSuccess, showError } = useToast();
   const { startAction, endAction } = useActionProgress();
+
+  // Route synchronization
+  useEffect(() => {
+    const path = location.pathname;
+    if (path === '/admin/hr/settlement/create') {
+      setActiveView('create');
+    } else if (path === '/admin/hr/settlement') {
+      if (activeView === 'create') {
+        setActiveView('list');
+      }
+    }
+  }, [location.pathname]);
 
   // Form state
   const [formData, setFormData] = useState<CreateSettlementInput>({
@@ -127,6 +142,7 @@ const FullFinalSettlementComponent: React.FC<FullFinalSettlementProps> = ({
       resetForm();
       setPreviewData(null);
       setActiveView('list');
+      navigate('/admin/hr/settlement');
     } catch (error) {
       console.error('Error creating settlement:', error);
       showError('Failed to create settlement');
@@ -258,7 +274,7 @@ const FullFinalSettlementComponent: React.FC<FullFinalSettlementProps> = ({
           </div>
           {activeView === 'list' && (
             <button
-              onClick={() => setActiveView('create')}
+              onClick={() => navigate('/admin/hr/settlement/create')}
               className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
             >
               <Plus className="w-5 h-5 mr-2" />
@@ -370,6 +386,7 @@ const FullFinalSettlementComponent: React.FC<FullFinalSettlementProps> = ({
               onClick={() => {
                 resetForm();
                 setActiveView('list');
+                navigate('/admin/hr/settlement');
               }}
               className="text-gray-400 hover:text-gray-600"
             >
@@ -633,6 +650,7 @@ const FullFinalSettlementComponent: React.FC<FullFinalSettlementProps> = ({
                 onClick={() => {
                   resetForm();
                   setActiveView('list');
+                  navigate('/admin/hr/settlement');
                 }}
                 className="px-4 py-2 bg-gradient-to-r from-red-500 to-red-600 text-white rounded-md hover:from-red-600 hover:to-red-700 transition-all"
               >

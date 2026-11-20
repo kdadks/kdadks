@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { Plus, Search, Eye, Edit, Trash2, X, Users, RefreshCw, TrendingUp, UserCheck, UserX, Mail, Phone, Building2, Filter, Bell, AlertTriangle, CheckCircle, Clock, Calendar, Flag, Activity, ChevronDown, ChevronRight, AlertCircle, MessageSquare, CheckSquare, ArrowRightCircle } from 'lucide-react';
 import { leadService } from '../../services/leadService';
 import { opportunityService } from '../../services/opportunityService';
@@ -37,6 +38,8 @@ const LEAD_SOURCES: { value: LeadSource; label: string }[] = [
 ];
 
 const LeadManagement: React.FC = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const { selectedCompany, companies } = useCompanyContext();
   const { showSuccess, showError, showInfo } = useToast();
   const { confirm, dialogProps } = useConfirmDialog();
@@ -331,7 +334,23 @@ const LeadManagement: React.FC = () => {
     }
   };
 
-  const openModal = (mode: 'view' | 'edit' | 'add', lead?: Lead) => {
+  // Tab Navigation
+  const handleTabChange = (tab: 'dashboard' | 'leads' | 'create-lead' | 'tasks' | 'timeline') => {
+    setActiveTab(tab);
+    if (tab === 'dashboard') {
+      navigate('/admin/leads/dashboard');
+    } else if (tab === 'leads') {
+      navigate('/admin/leads/list');
+    } else if (tab === 'create-lead') {
+      navigate('/admin/leads/create');
+    } else if (tab === 'tasks') {
+      navigate('/admin/leads/tasks');
+    } else if (tab === 'timeline') {
+      navigate('/admin/leads/timeline');
+    }
+  };
+
+  const openModal = (mode: 'view' | 'edit' | 'add', lead?: Lead, shouldNavigate = true) => {
     setModalMode(mode);
     setSelectedLead(lead ?? null);
     setNotes([]);
@@ -345,6 +364,9 @@ const LeadManagement: React.FC = () => {
         budget_min: undefined, budget_max: undefined, currency_code: selectedCompany?.country?.currency_code || 'INR', expected_close_date: undefined,
         gstin: '', pan: '', vat_number: '', cro_number: '', submitter_name: '', assigned_person_name: ''
       });
+      if (shouldNavigate && !location.pathname.endsWith('/create') && !location.pathname.endsWith('/add')) {
+        navigate('/admin/leads/create');
+      }
     } else if (lead) {
       setFormData({
         first_name: lead.first_name, last_name: lead.last_name, email: lead.email || '', phone: lead.phone || '',
@@ -360,6 +382,13 @@ const LeadManagement: React.FC = () => {
       });
       loadNotes(lead.id);
       loadTimeline(lead.id);
+      if (shouldNavigate) {
+        if (mode === 'view' && !location.pathname.includes(`/leads/view/${lead.id}`)) {
+          navigate(`/admin/leads/view/${lead.id}`);
+        } else if (mode === 'edit' && !location.pathname.includes(`/leads/edit/${lead.id}`)) {
+          navigate(`/admin/leads/edit/${lead.id}`);
+        }
+      }
     }
     setShowModal(true);
   };
@@ -368,7 +397,79 @@ const LeadManagement: React.FC = () => {
     setShowModal(false);
     setSelectedLead(null);
     setModalLoading(false);
+    if (
+      location.pathname.includes('/leads/create') ||
+      location.pathname.includes('/leads/add') ||
+      location.pathname.includes('/leads/view/') ||
+      location.pathname.includes('/leads/edit/')
+    ) {
+      navigate('/admin/leads/list');
+    }
   };
+
+  // ── Route & Deep-Link Synchronization ──────────────────────────────────────
+  useEffect(() => {
+    const path = location.pathname;
+
+    // 1. Create Lead
+    if (path === '/admin/leads/create' || path === '/admin/leads/add') {
+      openModal('add', undefined, false);
+      return;
+    }
+
+    // 2. View Lead
+    const viewMatch = path.match(/\/admin\/leads\/view\/([^/]+)/);
+    if (viewMatch && viewMatch[1]) {
+      const leadId = viewMatch[1];
+      const targetLead = leads.find(l => l.id === leadId);
+      if (targetLead) {
+        openModal('view', targetLead, false);
+      } else if (!loading) {
+        leadService.getLeadById(leadId).then(found => {
+          if (found) {
+            openModal('view', found, false);
+          }
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    // 3. Edit Lead
+    const editMatch = path.match(/\/admin\/leads\/edit\/([^/]+)/);
+    if (editMatch && editMatch[1]) {
+      const leadId = editMatch[1];
+      const targetLead = leads.find(l => l.id === leadId);
+      if (targetLead) {
+        openModal('edit', targetLead, false);
+      } else if (!loading) {
+        leadService.getLeadById(leadId).then(found => {
+          if (found) {
+            openModal('edit', found, false);
+          }
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    // 4. Tabs
+    if (path === '/admin/leads/list' || path === '/admin/leads/leads') {
+      setActiveTab('leads');
+      setShowModal(false);
+      setSelectedLead(null);
+    } else if (path === '/admin/leads/tasks') {
+      setActiveTab('tasks');
+      setShowModal(false);
+      setSelectedLead(null);
+    } else if (path === '/admin/leads/timeline') {
+      setActiveTab('timeline');
+      setShowModal(false);
+      setSelectedLead(null);
+    } else if (path === '/admin/leads/dashboard' || path === '/admin/leads') {
+      setActiveTab('dashboard');
+      setShowModal(false);
+      setSelectedLead(null);
+    }
+  }, [location.pathname, leads, loading]);
 
   const loadNotes = async (leadId: string) => {
     setNotesLoading(true);
@@ -621,7 +722,7 @@ const LeadManagement: React.FC = () => {
       <div className="border-b border-gray-200">
         <nav className="-mb-px flex space-x-8">
           {[{ key: 'dashboard', label: 'Dashboard' }, { key: 'leads', label: 'All Leads' }, { key: 'create-lead', label: 'Create Lead' }, { key: 'tasks', label: 'Follow-up Tasks' }, { key: 'timeline', label: 'Timeline & Alerts' }].map(tab => (
-            <button key={tab.key} onClick={() => setActiveTab(tab.key as any)} className={`${
+            <button key={tab.key} onClick={() => handleTabChange(tab.key as any)} className={`${
               activeTab === tab.key ? 'border-blue-500 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
             } whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm`}>{tab.label}</button>
           ))}

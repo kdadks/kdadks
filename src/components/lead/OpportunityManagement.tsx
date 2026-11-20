@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { Plus, Search, Eye, Edit, Trash2, X, Users, RefreshCw, TrendingUp, DollarSign, Filter, ArrowRightCircle, UserCheck, UserX } from 'lucide-react';
 import { opportunityService } from '../../services/opportunityService';
 import { leadService } from '../../services/leadService';
@@ -28,6 +29,8 @@ const OPPORTUNITY_STAGES: { value: OpportunityStage; label: string; color: strin
 ];
 
 const OpportunityManagement: React.FC = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const { selectedCompany, companies } = useCompanyContext();
   const { showSuccess, showError, showInfo } = useToast();
   const { confirm, dialogProps } = useConfirmDialog();
@@ -224,7 +227,19 @@ const OpportunityManagement: React.FC = () => {
     }
   };
 
-  const openModal = (mode: 'view' | 'edit' | 'add', opportunity?: Opportunity) => {
+  // Tab Navigation
+  const handleTabChange = (tab: 'dashboard' | 'opportunities' | 'create-opportunity') => {
+    setActiveTab(tab);
+    if (tab === 'dashboard') {
+      navigate('/admin/opportunities/dashboard');
+    } else if (tab === 'opportunities') {
+      navigate('/admin/opportunities/list');
+    } else if (tab === 'create-opportunity') {
+      navigate('/admin/opportunities/create');
+    }
+  };
+
+  const openModal = (mode: 'view' | 'edit' | 'add', opportunity?: Opportunity, shouldNavigate = true) => {
     setModalMode(mode);
     setSelectedOpportunity(opportunity ?? null);
     setNotes([]);
@@ -235,6 +250,9 @@ const OpportunityManagement: React.FC = () => {
         company_settings_id: entityId ?? undefined, stage: 'prospecting', probability: 10,
         estimated_value: 0, currency_code: selectedCompany?.country?.currency_code || 'INR', expected_close_date: '', description: '', next_steps: ''
       });
+      if (shouldNavigate && !location.pathname.endsWith('/create')) {
+        navigate('/admin/opportunities/create');
+      }
     } else if (opportunity) {
       setFormData({
         opportunity_name: opportunity.opportunity_name,
@@ -250,6 +268,13 @@ const OpportunityManagement: React.FC = () => {
         next_steps: opportunity.next_steps || ''
       });
       loadNotes(opportunity.id);
+      if (shouldNavigate) {
+        if (mode === 'view' && !location.pathname.includes(`/opportunities/view/${opportunity.id}`)) {
+          navigate(`/admin/opportunities/view/${opportunity.id}`);
+        } else if (mode === 'edit' && !location.pathname.includes(`/opportunities/edit/${opportunity.id}`)) {
+          navigate(`/admin/opportunities/edit/${opportunity.id}`);
+        }
+      }
     }
     setShowModal(true);
   };
@@ -258,7 +283,70 @@ const OpportunityManagement: React.FC = () => {
     setShowModal(false);
     setSelectedOpportunity(null);
     setModalLoading(false);
+    if (
+      location.pathname.includes('/opportunities/create') ||
+      location.pathname.includes('/opportunities/view/') ||
+      location.pathname.includes('/opportunities/edit/')
+    ) {
+      navigate('/admin/opportunities/list');
+    }
   };
+
+  // ── Route & Deep-Link Synchronization ──────────────────────────────────────
+  useEffect(() => {
+    const path = location.pathname;
+
+    // 1. Create Opportunity
+    if (path === '/admin/opportunities/create' || path === '/admin/opportunities/new') {
+      openModal('add', undefined, false);
+      return;
+    }
+
+    // 2. View Opportunity
+    const viewMatch = path.match(/\/admin\/opportunities\/view\/([^/]+)/);
+    if (viewMatch && viewMatch[1]) {
+      const oppId = viewMatch[1];
+      const targetOpp = opportunities.find(o => o.id === oppId);
+      if (targetOpp) {
+        openModal('view', targetOpp, false);
+      } else if (!loading) {
+        opportunityService.getOpportunityById(oppId).then(found => {
+          if (found) {
+            openModal('view', found, false);
+          }
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    // 3. Edit Opportunity
+    const editMatch = path.match(/\/admin\/opportunities\/edit\/([^/]+)/);
+    if (editMatch && editMatch[1]) {
+      const oppId = editMatch[1];
+      const targetOpp = opportunities.find(o => o.id === oppId);
+      if (targetOpp) {
+        openModal('edit', targetOpp, false);
+      } else if (!loading) {
+        opportunityService.getOpportunityById(oppId).then(found => {
+          if (found) {
+            openModal('edit', found, false);
+          }
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    // 4. Tabs
+    if (path === '/admin/opportunities/list' || path === '/admin/opportunities/opportunities') {
+      setActiveTab('opportunities');
+      setShowModal(false);
+      setSelectedOpportunity(null);
+    } else if (path === '/admin/opportunities/dashboard' || path === '/admin/opportunities') {
+      setActiveTab('dashboard');
+      setShowModal(false);
+      setSelectedOpportunity(null);
+    }
+  }, [location.pathname, opportunities, loading]);
 
   const loadNotes = async (opportunityId: string) => {
     setNotesLoading(true);
@@ -406,7 +494,7 @@ const OpportunityManagement: React.FC = () => {
       <div className="border-b border-gray-200">
         <nav className="-mb-px flex space-x-8">
           {[{ key: 'dashboard', label: 'Dashboard' }, { key: 'opportunities', label: 'All Opportunities' }, { key: 'create-opportunity', label: 'Create Opportunity' }].map(tab => (
-            <button key={tab.key} onClick={() => setActiveTab(tab.key as any)} className={`${
+            <button key={tab.key} onClick={() => handleTabChange(tab.key as any)} className={`${
               activeTab === tab.key ? 'border-blue-500 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
             } whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm`}>{tab.label}</button>
           ))}

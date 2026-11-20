@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { 
   Star, 
   Plus, 
@@ -104,6 +105,8 @@ const RatingStars: React.FC<{ rating: number; onChange?: (rating: number) => voi
 };
 
 const PerformanceFeedback: React.FC = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const { showError, showSuccess } = useToast();
   const { confirm, dialogProps } = useConfirmDialog();
   const { startAction, endAction } = useActionProgress();
@@ -145,6 +148,31 @@ const PerformanceFeedback: React.FC = () => {
   // Goals state
   const [goals, setGoals] = useState<Partial<PerformanceGoal>[]>([]);
   const [newGoal, setNewGoal] = useState<{ goal_title: string; goal_description: string; target_date: string; priority: 'low' | 'medium' | 'high' }>({ goal_title: '', goal_description: '', target_date: '', priority: 'medium' });
+
+  // Route synchronization
+  useEffect(() => {
+    const path = location.pathname;
+    if (path === '/admin/hr/performance/create') {
+      openCreateModal(false);
+    } else if (path.startsWith('/admin/hr/performance/edit/')) {
+      const id = path.replace('/admin/hr/performance/edit/', '');
+      const existing = feedbacks.find(f => f.id === id);
+      if (existing) {
+        openEditModal(existing, false);
+      } else if (id) {
+        performanceFeedbackService.getFeedbackById(id).then(fb => {
+          if (fb) openEditModal(fb, false);
+        }).catch(err => {
+          console.error('Failed to load feedback for edit:', err);
+        });
+      }
+    } else if (path === '/admin/hr/performance') {
+      if (showModal && (modalMode === 'create' || modalMode === 'edit')) {
+        setShowModal(false);
+        setSelectedFeedback(null);
+      }
+    }
+  }, [location.pathname, feedbacks.length]);
 
   useEffect(() => {
     loadData();
@@ -196,14 +224,15 @@ const PerformanceFeedback: React.FC = () => {
     setNewGoal({ goal_title: '', goal_description: '', target_date: '', priority: 'medium' });
   };
 
-  const openCreateModal = () => {
+  const openCreateModal = (shouldNavigate = true) => {
     resetForm();
     setModalMode('create');
     setSelectedFeedback(null);
     setShowModal(true);
+    if (shouldNavigate) navigate('/admin/hr/performance/create');
   };
 
-  const openEditModal = async (feedback: FeedbackType) => {
+  const openEditModal = async (feedback: FeedbackType, shouldNavigate = true) => {
     const fullFeedback = await performanceFeedbackService.getFeedbackById(feedback.id);
     if (fullFeedback) {
       setFormData({
@@ -228,6 +257,15 @@ const PerformanceFeedback: React.FC = () => {
       setSelectedFeedback(fullFeedback);
       setModalMode('edit');
       setShowModal(true);
+      if (shouldNavigate) navigate(`/admin/hr/performance/edit/${feedback.id}`);
+    }
+  };
+
+  const closeModal = () => {
+    setShowModal(false);
+    setSelectedFeedback(null);
+    if (location.pathname.includes('/create') || location.pathname.includes('/edit/')) {
+      navigate('/admin/hr/performance');
     }
   };
 
@@ -263,7 +301,7 @@ const PerformanceFeedback: React.FC = () => {
         // For simplicity, we're not handling complex goal updates in this example
       }
 
-      setShowModal(false);
+      closeModal();
       loadData();
       showSuccess('Feedback saved successfully');
     } catch (error) {
@@ -348,7 +386,7 @@ const PerformanceFeedback: React.FC = () => {
           <p className="text-gray-600 mt-1">Manage employee performance reviews and feedback</p>
         </div>
         <button
-          onClick={openCreateModal}
+          onClick={() => openCreateModal()}
           className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors"
         >
           <Plus className="w-5 h-5" />
@@ -479,7 +517,7 @@ const PerformanceFeedback: React.FC = () => {
             <h3 className="text-lg font-medium text-gray-900 mb-2">No feedback found</h3>
             <p className="text-gray-600 mb-4">Start by creating a new performance feedback</p>
             <button
-              onClick={openCreateModal}
+              onClick={() => openCreateModal()}
               className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
             >
               <Plus className="w-5 h-5" />
@@ -680,7 +718,7 @@ const PerformanceFeedback: React.FC = () => {
               <h2 className="text-xl font-semibold text-gray-900">
                 {modalMode === 'create' ? 'Create Performance Feedback' : 'Edit Performance Feedback'}
               </h2>
-              <button onClick={() => setShowModal(false)} className="p-2 hover:bg-gray-100 rounded-lg">
+              <button onClick={closeModal} className="p-2 hover:bg-gray-100 rounded-lg">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -934,7 +972,7 @@ const PerformanceFeedback: React.FC = () => {
             {/* Footer */}
             <div className="sticky bottom-0 bg-white border-t border-gray-200 px-6 py-4 flex flex-col sm:flex-row justify-end gap-3">
               <button
-                onClick={() => setShowModal(false)}
+                onClick={closeModal}
                 className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
               >
                 Cancel

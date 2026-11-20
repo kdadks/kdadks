@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { Plus, Search, Eye, Edit, Trash2, X, Users, RefreshCw, Globe, Building2, UserCheck, Contact, Compass, GitBranch, KeyRound } from 'lucide-react';
 import { invoiceService } from '../../services/invoiceService';
 import { CustomerAuthService } from '../../services/customerAuthService';
@@ -18,6 +18,7 @@ const SHARED_VALUE = '__shared__';
 
 const CustomerManagement: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { selectedCompany, companies } = useCompanyContext();
   const { showSuccess, showError } = useToast();
   const { confirm, dialogProps } = useConfirmDialog();
@@ -118,7 +119,7 @@ const CustomerManagement: React.FC = () => {
     }
   };
 
-  const openModal = (mode: 'view' | 'edit' | 'add', customer?: Customer) => {
+  const openModal = (mode: 'view' | 'edit' | 'add', customer?: Customer, shouldNavigate = true) => {
     setModalMode(mode);
     setSelectedCustomer(customer ?? null);
     if (mode === 'add') {
@@ -140,6 +141,9 @@ const CustomerManagement: React.FC = () => {
         credit_limit: 0,
         payment_terms: 30,
       });
+      if (shouldNavigate && !location.pathname.endsWith('/create')) {
+        navigate('/admin/customers/create');
+      }
     } else if (customer) {
       setFormData({
         company_name: customer.company_name ?? '',
@@ -159,6 +163,13 @@ const CustomerManagement: React.FC = () => {
         credit_limit: Number(customer.credit_limit) || 0,
         payment_terms: Number(customer.payment_terms) || 30,
       });
+      if (shouldNavigate) {
+        if (mode === 'view' && !location.pathname.includes(`/customers/view/${customer.id}`)) {
+          navigate(`/admin/customers/view/${customer.id}`);
+        } else if (mode === 'edit' && !location.pathname.includes(`/customers/edit/${customer.id}`)) {
+          navigate(`/admin/customers/edit/${customer.id}`);
+        }
+      }
     }
     setShowModal(true);
   };
@@ -167,7 +178,65 @@ const CustomerManagement: React.FC = () => {
     setShowModal(false);
     setSelectedCustomer(null);
     setModalLoading(false);
+    if (
+      location.pathname.includes('/customers/create') ||
+      location.pathname.includes('/customers/view/') ||
+      location.pathname.includes('/customers/edit/')
+    ) {
+      navigate('/admin/customers');
+    }
   };
+
+  // Route & Deep-Link Synchronization
+  useEffect(() => {
+    const path = location.pathname;
+
+    // 1. Create Customer
+    if (path === '/admin/customers/create') {
+      openModal('add', undefined, false);
+      return;
+    }
+
+    // 2. View Customer
+    const viewMatch = path.match(/\/admin\/customers\/view\/([^/]+)/);
+    if (viewMatch && viewMatch[1]) {
+      const customerId = viewMatch[1];
+      const targetCustomer = customers.find(c => c.id === customerId);
+      if (targetCustomer) {
+        openModal('view', targetCustomer, false);
+      } else if (!loading) {
+        invoiceService.getCustomerById(customerId).then(found => {
+          if (found) {
+            openModal('view', found, false);
+          }
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    // 3. Edit Customer
+    const editMatch = path.match(/\/admin\/customers\/edit\/([^/]+)/);
+    if (editMatch && editMatch[1]) {
+      const customerId = editMatch[1];
+      const targetCustomer = customers.find(c => c.id === customerId);
+      if (targetCustomer) {
+        openModal('edit', targetCustomer, false);
+      } else if (!loading) {
+        invoiceService.getCustomerById(customerId).then(found => {
+          if (found) {
+            openModal('edit', found, false);
+          }
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    // Root list
+    if (path === '/admin/customers') {
+      setShowModal(false);
+      setSelectedCustomer(null);
+    }
+  }, [location.pathname, customers, loading]);
 
   const handleChange = (field: keyof CreateCustomerData, value: string | number | undefined) => {
     setFormData(prev => ({ ...prev, [field]: value }));

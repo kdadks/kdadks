@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Calendar,
   Clock,
@@ -41,6 +42,8 @@ interface CompanyHoliday {
 type ActiveTab = 'holiday-calendar' | 'view-records' | 'monthly-summary';
 
 const AttendanceManagement: React.FC<AttendanceManagementProps> = ({ onBackToDashboard }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const { selectedCompany } = useCompanyContext();
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
@@ -57,6 +60,18 @@ const AttendanceManagement: React.FC<AttendanceManagementProps> = ({ onBackToDas
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
   const { showSuccess, showError } = useToast();
   const { startAction, endAction } = useActionProgress();
+
+  // Route synchronization
+  useEffect(() => {
+    const path = location.pathname;
+    if (path === '/admin/hr/attendance/records') {
+      setActiveTab('view-records');
+    } else if (path === '/admin/hr/attendance/summary') {
+      setActiveTab('monthly-summary');
+    } else if (path === '/admin/hr/attendance/calendar' || path === '/admin/hr/attendance') {
+      setActiveTab('holiday-calendar');
+    }
+  }, [location.pathname]);
 
   // Holiday form state
   const [showHolidayForm, setShowHolidayForm] = useState(false);
@@ -334,7 +349,10 @@ const AttendanceManagement: React.FC<AttendanceManagementProps> = ({ onBackToDas
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <nav className="flex space-x-2 sm:space-x-4 py-4 overflow-x-auto scrollbar-none">
             <button
-              onClick={() => setActiveTab('holiday-calendar')}
+              onClick={() => {
+                setActiveTab('holiday-calendar');
+                navigate('/admin/hr/attendance/calendar');
+              }}
               className={`flex items-center px-3 py-2 text-sm font-medium rounded-md ${
                 activeTab === 'holiday-calendar'
                   ? 'bg-blue-100 text-blue-700'
@@ -345,7 +363,10 @@ const AttendanceManagement: React.FC<AttendanceManagementProps> = ({ onBackToDas
               Holiday Calendar
             </button>
             <button
-              onClick={() => setActiveTab('view-records')}
+              onClick={() => {
+                setActiveTab('view-records');
+                navigate('/admin/hr/attendance/records');
+              }}
               className={`flex items-center px-3 py-2 text-sm font-medium rounded-md ${
                 activeTab === 'view-records'
                   ? 'bg-blue-100 text-blue-700'
@@ -356,7 +377,10 @@ const AttendanceManagement: React.FC<AttendanceManagementProps> = ({ onBackToDas
               View Records
             </button>
             <button
-              onClick={() => setActiveTab('monthly-summary')}
+              onClick={() => {
+                setActiveTab('monthly-summary');
+                navigate('/admin/hr/attendance/summary');
+              }}
               className={`flex items-center px-3 py-2 text-sm font-medium rounded-md ${
                 activeTab === 'monthly-summary'
                   ? 'bg-blue-100 text-blue-700'

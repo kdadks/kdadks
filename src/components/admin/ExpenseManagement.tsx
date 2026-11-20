@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Plus, Search, Edit, Trash2, Eye, X, Filter, Download, Upload,
   CheckCircle, XCircle, Clock, DollarSign, Receipt, Building2,
-  Calendar, CreditCard, Tag, FileText, TrendingUp, AlertCircle, RefreshCw
+  Calendar, CreditCard, Tag, FileText, TrendingUp, AlertCircle, RefreshCw, Paperclip
 } from 'lucide-react';
+import { DocumentAttachmentZone } from './documents/DocumentAttachmentZone';
 import {
   expenseService,
   Expense,
@@ -83,6 +85,8 @@ const formatDate = (date: string) => {
 };
 
 const ExpenseManagement: React.FC = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const { showError, showSuccess } = useToast();
   const { confirm, dialogProps } = useConfirmDialog();
   const { startAction, endAction } = useActionProgress();
@@ -99,7 +103,10 @@ const ExpenseManagement: React.FC = () => {
   const [markPaidTargetId, setMarkPaidTargetId] = useState('');
   const [markPaidDate, setMarkPaidDate] = useState(new Date().toISOString().split('T')[0]);
   const [markPaidLoading, setMarkPaidLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<TabType>('expenses');
+  const [activeTab, setActiveTab] = useState<TabType>(() => {
+    const p = window.location.pathname;
+    return (p === '/admin/vendors' || p.startsWith('/admin/vendors/') || p.includes('/vendors')) ? 'vendors' : 'expenses';
+  });
   const [loading, setLoading] = useState(true);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
@@ -125,6 +132,101 @@ const ExpenseManagement: React.FC = () => {
   const [modalType, setModalType] = useState<ModalType>(null);
   const [modalMode, setModalMode] = useState<'create' | 'edit' | 'view'>('create');
   const [selectedItem, setSelectedItem] = useState<any>(null);
+
+  // Route synchronization
+  useEffect(() => {
+    const path = location.pathname;
+    if (path === '/admin/expenses/create') {
+      setActiveTab('expenses');
+      setModalType('expense');
+      setModalMode('create');
+      setSelectedItem(null);
+    } else if (path.startsWith('/admin/expenses/edit/')) {
+      setActiveTab('expenses');
+      const id = path.replace('/admin/expenses/edit/', '');
+      const existing = expenses.find(e => e.id === id);
+      if (existing) {
+        setModalType('expense');
+        setModalMode('edit');
+        setSelectedItem(existing);
+      } else {
+        expenseService.getExpenseById(id).then(exp => {
+          if (exp) {
+            setModalType('expense');
+            setModalMode('edit');
+            setSelectedItem(exp);
+          }
+        });
+      }
+    } else if (path === '/admin/vendors/create' || path === '/admin/expenses/vendors/create') {
+      setActiveTab('vendors');
+      setModalType('vendor');
+      setModalMode('create');
+      setSelectedItem(null);
+    } else if (path.startsWith('/admin/vendors/edit/') || path.startsWith('/admin/expenses/vendors/edit/')) {
+      setActiveTab('vendors');
+      const id = path.split('/edit/')[1];
+      const existing = vendors.find(v => v.id === id);
+      if (existing) {
+        setModalType('vendor');
+        setModalMode('edit');
+        setSelectedItem(existing);
+      } else {
+        expenseService.getVendors().then(vList => {
+          const found = vList.find(v => v.id === id);
+          if (found) {
+            setModalType('vendor');
+            setModalMode('edit');
+            setSelectedItem(found);
+          }
+        });
+      }
+    } else if (path === '/admin/vendors' || path === '/admin/expenses/vendors') {
+      setActiveTab('vendors');
+      setModalType(null);
+      setSelectedItem(null);
+    } else if (path === '/admin/expenses') {
+      setActiveTab('expenses');
+      setModalType(null);
+      setSelectedItem(null);
+    }
+  }, [location.pathname, expenses.length, vendors.length]);
+
+  const openModal = (type: ModalType, mode: 'create' | 'edit' | 'view', item?: any) => {
+    setModalType(type);
+    setModalMode(mode);
+    setSelectedItem(item || null);
+    if (type === 'expense') {
+      if (mode === 'create') {
+        navigate('/admin/expenses/create');
+      } else if (mode === 'edit' && item?.id) {
+        navigate(`/admin/expenses/edit/${item.id}`);
+      }
+    } else if (type === 'vendor') {
+      if (mode === 'create') {
+        navigate('/admin/vendors/create');
+      } else if (mode === 'edit' && item?.id) {
+        navigate(`/admin/vendors/edit/${item.id}`);
+      }
+    }
+  };
+
+  const closeModal = () => {
+    setModalType(null);
+    setSelectedItem(null);
+    if (location.pathname.includes('/create') || location.pathname.includes('/edit/')) {
+      navigate(activeTab === 'vendors' ? '/admin/vendors' : '/admin/expenses');
+    }
+  };
+
+  const handleTabChange = (tab: TabType) => {
+    setActiveTab(tab);
+    if (tab === 'vendors') {
+      navigate('/admin/vendors');
+    } else if (tab === 'expenses') {
+      navigate('/admin/expenses');
+    }
+  };
 
   useEffect(() => {
     loadData();
@@ -204,17 +306,6 @@ const ExpenseManagement: React.FC = () => {
     });
     setCurrentPage(1);
     setSearchTerm('');
-  };
-
-  const openModal = (type: ModalType, mode: 'create' | 'edit' | 'view', item?: any) => {
-    setModalType(type);
-    setModalMode(mode);
-    setSelectedItem(item || null);
-  };
-
-  const closeModal = () => {
-    setModalType(null);
-    setSelectedItem(null);
   };
 
   const handleSaveExpense = async (data: CreateExpenseData) => {
@@ -468,7 +559,7 @@ const ExpenseManagement: React.FC = () => {
               return (
                 <button
                   key={tab.id}
-                  onClick={() => setActiveTab(tab.id as TabType)}
+                  onClick={() => handleTabChange(tab.id as TabType)}
                   className={`flex items-center gap-2 px-6 py-4 text-sm font-medium border-b-2 transition-colors ${
                     activeTab === tab.id
                       ? 'border-orange-600 text-orange-600'
@@ -646,6 +737,17 @@ const ExpenseManagement: React.FC = () => {
                               <p className="font-medium text-gray-900">{expense.title}</p>
                               {expense.description && (
                                 <p className="text-sm text-gray-500 truncate max-w-xs">{expense.description}</p>
+                              )}
+                              {expense.receipt_url && (
+                                <button
+                                  type="button"
+                                  onClick={() => openModal('expense', 'view', expense)}
+                                  className="inline-flex items-center gap-1 mt-1 text-[11px] font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded transition-colors"
+                                  title="Invoice document attached"
+                                >
+                                  <Paperclip className="w-3 h-3 text-amber-600" />
+                                  Attached Invoice
+                                </button>
                               )}
                             </td>
                             <td className="py-3 px-4 text-sm text-gray-600">
@@ -1128,7 +1230,7 @@ const ExpenseModal: React.FC<{
   // Handle tax amount change
   const handleTaxAmountChange = (taxAmount: number) => {
     setFormData(prev => {
-      const { inrAmount, inrTaxAmount, inrTotalAmount } = calculateINRValues(
+      const { inrTaxAmount, inrTotalAmount } = calculateINRValues(
         prev.original_amount || 0,
         taxAmount,
         prev.exchange_rate || 1
@@ -1173,12 +1275,20 @@ const ExpenseModal: React.FC<{
     }));
   };
 
+  const currentEntity = companies.find(c => c.id === (formData.company_settings_id || selectedCompany?.id)) || selectedCompany;
+  const entityCurrency = getCompanyCurrency(currentEntity);
+  const isIndianEntity = entityCurrency === 'INR';
+  const showInrReporting = isIndianEntity && formData.original_currency_code !== 'INR';
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onSave({
       ...formData,
       currency: formData.original_currency_code || initialCurrency,
-      amount: formData.original_amount || 0
+      amount: formData.original_amount || 0,
+      inr_amount: isIndianEntity ? (formData.inr_amount || formData.original_amount || 0) : (formData.original_amount || 0),
+      inr_tax_amount: isIndianEntity ? (formData.inr_tax_amount || formData.tax_amount || 0) : (formData.tax_amount || 0),
+      inr_total_amount: isIndianEntity ? (formData.inr_total_amount || (formData.original_amount || 0) + (formData.tax_amount || 0)) : (formData.original_amount || 0) + (formData.tax_amount || 0),
     });
   };
 
@@ -1362,8 +1472,8 @@ const ExpenseModal: React.FC<{
               />
             </div>
             
-            {/* Exchange Rate (shown only for non-INR currencies) */}
-            {formData.original_currency_code !== 'INR' && (
+            {/* Exchange Rate & INR Reporting (shown only for Indian entities converting foreign currency) */}
+            {showInrReporting && (
               <>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -1389,33 +1499,33 @@ const ExpenseModal: React.FC<{
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 disabled:bg-gray-100"
                   />
                 </div>
+
+                {/* INR Value Display */}
+                <div className="md:col-span-2 bg-blue-50 border border-blue-200 rounded-lg p-4">
+                  <h4 className="text-sm font-medium text-blue-900 mb-2">INR Values (Reporting Currency)</h4>
+                  <div className="grid grid-cols-3 gap-4 text-sm">
+                    <div>
+                      <span className="text-blue-700">Amount:</span>
+                      <span className="font-semibold text-blue-900 ml-2">
+                        ₹{(formData.inr_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-blue-700">Tax:</span>
+                      <span className="font-semibold text-blue-900 ml-2">
+                        ₹{(formData.inr_tax_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-blue-700">Total:</span>
+                      <span className="font-bold text-blue-900 ml-2">
+                        ₹{(formData.inr_total_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                  </div>
+                </div>
               </>
             )}
-            
-            {/* INR Value Display */}
-            <div className="md:col-span-2 bg-blue-50 border border-blue-200 rounded-lg p-4">
-              <h4 className="text-sm font-medium text-blue-900 mb-2">INR Values (Reporting Currency)</h4>
-              <div className="grid grid-cols-3 gap-4 text-sm">
-                <div>
-                  <span className="text-blue-700">Amount:</span>
-                  <span className="font-semibold text-blue-900 ml-2">
-                    ₹{(formData.inr_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-blue-700">Tax:</span>
-                  <span className="font-semibold text-blue-900 ml-2">
-                    ₹{(formData.inr_tax_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-blue-700">Total:</span>
-                  <span className="font-bold text-blue-900 ml-2">
-                    ₹{(formData.inr_total_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-              </div>
-            </div>
             
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Invoice/Bill Number</label>
@@ -1458,6 +1568,22 @@ const ExpenseModal: React.FC<{
                 />
                 <span className="text-sm text-gray-700">This is a reimbursable expense</span>
               </label>
+            </div>
+
+            {/* Document / Invoice Attachment */}
+            <div className="md:col-span-2 pt-2 border-t border-gray-100">
+              <DocumentAttachmentZone
+                label="Attach Invoice / Bill Document"
+                category="expense_invoice"
+                entityType="expense"
+                entityId={expense?.id}
+                companySettingsId={formData.company_settings_id || selectedCompany?.id}
+                existingAttachments={formData.receipt_url ? [formData.receipt_url] : []}
+                onChange={(urls) => setFormData(prev => ({ ...prev, receipt_url: urls[0] || undefined }))}
+                isReadOnly={isReadOnly}
+                maxFiles={5}
+                helperText="Upload vendor bills, tax receipts, or invoices (stored in Supabase storage)."
+              />
             </div>
           </div>
 
