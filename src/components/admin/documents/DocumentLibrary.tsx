@@ -29,7 +29,7 @@ import type {
 } from '../../../types/adminDocument';
 import type { CompanySettings } from '../../../types/invoice';
 import { DocumentUploadModal } from './DocumentUploadModal';
-import { InboundEmailSimulatorModal } from './InboundEmailSimulatorModal';
+import { InboundEmailSetupGuideModal } from './InboundEmailSetupGuideModal';
 import { useCompanyContext } from '../../../contexts/CompanyContext';
 import { useToast } from '../../ui/ToastProvider';
 import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
@@ -56,7 +56,7 @@ export const DocumentLibrary: React.FC = () => {
 
   // Modals & Selection
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
-  const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
+  const [isEmailGuideOpen, setIsEmailGuideOpen] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<AdminDocument | null>(null);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
 
@@ -549,11 +549,11 @@ export const DocumentLibrary: React.FC = () => {
           </button>
 
           <button
-            onClick={() => setIsEmailModalOpen(true)}
+            onClick={() => setIsEmailGuideOpen(true)}
             className="px-3.5 py-2 bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors shadow-sm"
           >
             <Mail className="w-4 h-4 text-purple-600" />
-            Email Ingestion (contact@kdadks.com)
+            Email Setup Guide
           </button>
 
           <button
@@ -830,10 +830,10 @@ export const DocumentLibrary: React.FC = () => {
               Upload Document
             </button>
             <button
-              onClick={() => setIsEmailModalOpen(true)}
+              onClick={() => setIsEmailGuideOpen(true)}
               className="px-4 py-2 bg-purple-50 text-purple-700 border border-purple-200 rounded-lg text-xs font-semibold hover:bg-purple-100 transition-colors"
             >
-              Test Email Ingestion
+              Email Setup Guide
             </button>
           </div>
         </div>
@@ -1327,15 +1327,10 @@ export const DocumentLibrary: React.FC = () => {
         selectedCompany={selectedCompany}
       />
 
-      {/* Inbound Email Simulator Modal */}
-      <InboundEmailSimulatorModal
-        isOpen={isEmailModalOpen}
-        onClose={() => setIsEmailModalOpen(false)}
-        onSuccess={ingestedDocs => {
-          setDocuments([...ingestedDocs, ...documents]);
-        }}
-        companies={companies}
-        selectedCompany={selectedCompany}
+      {/* Inbound Email Setup Guide */}
+      <InboundEmailSetupGuideModal
+        isOpen={isEmailGuideOpen}
+        onClose={() => setIsEmailGuideOpen(false)}
       />
 
       {/* Confirm Dialog */}

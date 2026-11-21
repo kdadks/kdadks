@@ -1,6 +1,6 @@
 # Project Memory — KDADKS Website
 
-> Auto-updated by AI agent after every implementation. Last updated: 2026-11-21 (Added authenticated Microsoft 365 / Power Automate inbound email ingestion with Graph attachment payload support and explicit storage/database error handling.)
+> Auto-updated by AI agent after every implementation. Last updated: 2026-11-21 (Removed the inbound email simulator, client-side ingestion path, and test-only code while retaining the production webhook and setup guide.)
 
 A comprehensive knowledge base for the KDADKS website codebase. This file serves as a single source of truth for project architecture, conventions, patterns, menu structures, and key implementation details.
 
@@ -981,14 +981,14 @@ Provides an enterprise-grade centralized document vault and distributed contextu
      - Microsoft 365 mailbox delivery must be connected to the webhook with a Power Automate flow; the endpoint does not receive email directly from SMTP.
      - Requires `INBOUND_EMAIL_WEBHOOK_SECRET` plus a Supabase server-side secret key. Upload and metadata failures return errors instead of success-shaped records.
      - Extracts base64 attachments, uploads them into Supabase Storage under `email_attachment/`, and records metadata in `documents` with `source: 'email'`, `source_email: from`, `source_email_subject: subject`, `document_number`, and original timestamp.
-     - UI modal `InboundEmailSimulatorModal.tsx` provides setup instructions, copyable address, and an interactive testing simulator allowing staff to test entity auto-detection, force Ireland/India routing, or test unassigned review flows.
+     - UI modal `InboundEmailSetupGuideModal.tsx` provides production setup instructions and a copyable inbound address; no client-side email simulator is included.
 - **Single & Bulk Downloads:**
   - **Single Download:** Direct or stream download of individual documents (`AdminDocumentService.downloadDocument`).
   - **Bulk ZIP Download:** Zero-dependency, pure TypeScript client-side PKZIP generator (`src/utils/zipUtils.ts` via `createZipBlob`), calculating standard CRC-32 and packaging selected files into a single `.zip` file (`kdadks_documents_YYYY-MM-DD.zip`) with a live packaging progress dialog.
   - **Bulk Sequential Download:** Multi-file sequential browser download with non-blocking delays.
 - **Search & Multi-Axis Filtering:** Filter by text search, entity (`All Entities`, `🇮🇳 India IND`, `🇮🇪 Ireland IRL`, `⚠️ Needs Entity Review`), category, source (`ui`, `contextual`, `email`), date of upload (Today, Past 7 Days, Past 30 Days, All Time), sorting (newest/oldest upload, name, size), and view toggle (Table View vs Grid View).
-- **Service Layer (`src/services/adminDocumentService.ts`):** Complete data access layer for document upload, bulk upload, entity resolution (`resolveCompanyEntity`, `generateDocumentNumber`, `detectEntityFromEmail`, `associateDocumentWithEntity`), entity linking (`linkDocumentsToEntity`), querying (`getDocuments`), single/bulk deletion (`deleteDocument`, `bulkDeleteDocuments`), and email ingestion (`ingestEmailDocuments`).
-- **Types (`src/types/adminDocument.ts`):** `AdminDocument`, `DocumentCategory`, `DocumentEntityType`, `DocumentSource`, `DocumentEntityCode`, `EntityAssociationStatus`, `CreateDocumentPayload`, `DocumentFilters`, `InboundEmailPayload`, `BulkDownloadProgress`.
+- **Service Layer (`src/services/adminDocumentService.ts`):** Complete data access layer for document upload, bulk upload, entity resolution (`resolveCompanyEntity`, `generateDocumentNumber`, `associateDocumentWithEntity`), entity linking (`linkDocumentsToEntity`), querying (`getDocuments`), and single/bulk deletion (`deleteDocument`, `bulkDeleteDocuments`).
+- **Types (`src/types/adminDocument.ts`):** `AdminDocument`, `DocumentCategory`, `DocumentEntityType`, `DocumentSource`, `DocumentEntityCode`, `EntityAssociationStatus`, `CreateDocumentPayload`, `DocumentFilters`, `BulkDownloadProgress`.
 - **RBAC Module (`SystemModule` & `MODULE_DEFINITIONS`):** `documents` module added under Governance with `view`, `create`, `edit`, `delete`, `export` actions.
 - **Database Migration (`database/migrations/046_admin_document_library.sql`):** Creates `documents` table, performance indexes, RLS policies, and registers `admin-documents` storage bucket.
 

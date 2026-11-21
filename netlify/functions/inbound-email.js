@@ -306,7 +306,3 @@ exports.handler = async event => {
     };
   }
 };
-
-exports.normalizeInboundEmailPayload = normalizeInboundEmailPayload;
-exports.decodeAttachmentContent = decodeAttachmentContent;
-exports.isAuthorized = isAuthorized;

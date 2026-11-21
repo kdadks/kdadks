@@ -1,8 +1,7 @@
 /**
  * Admin Document Service
  * Central service for Document Library, Supabase Storage uploads, single/bulk downloads,
- * contextual entity attachments, entity resolution (IND vs IRL), unique document numbering (IND/DOC/XXXX, IRL/DOC/XXXX),
- * and inbound email ingestion (contact@kdadks.com).
+ * contextual entity attachments, entity resolution (IND vs IRL), and unique document numbering (IND/DOC/XXXX, IRL/DOC/XXXX).
  */
 
 import { supabase, isSupabaseConfigured } from '../config/supabase';
@@ -10,7 +9,6 @@ import type {
   AdminDocument,
   CreateDocumentPayload,
   DocumentFilters,
-  InboundEmailPayload,
   BulkDownloadProgress,
   DocumentEntityCode,
   EntityAssociationStatus
@@ -130,49 +128,6 @@ export class AdminDocumentService {
     }
 
     return `${prefix}0001`;
-  }
-
-  /**
-   * Auto-detects company entity from inbound email contents sent to contact@kdadks.com
-   */
-  static detectEntityFromEmail(emailData: {
-    subject?: string;
-    from?: string;
-    textBody?: string;
-    htmlBody?: string;
-  }): { entityCode: DocumentEntityCode | null; confidence: 'high' | 'medium' | 'none' } {
-    const combined = `${emailData.subject || ''} ${emailData.from || ''} ${emailData.textBody || ''} ${emailData.htmlBody || ''}`.toLowerCase();
-
-    // High confidence checks
-    if (combined.includes('[irl]') || combined.includes('kdadks ireland') || combined.includes('ireland entity')) {
-      return { entityCode: 'IRL', confidence: 'high' };
-    }
-    if (combined.includes('[ind]') || combined.includes('kdadks india') || combined.includes('india entity')) {
-      return { entityCode: 'IND', confidence: 'high' };
-    }
-
-    // Medium confidence checks (currency, jurisdiction, tax terms)
-    const irishHints = ['dublin', 'cro ', 'cro:', 'vat 3', 'revenue.ie', 'eur', '€', '.ie', 'euro', 'ie/'];
-    const indianHints = ['gstin', 'gst ', 'gst:', 'gstr-3b', 'gstr', 'pan ', 'pan:', 'inr', '₹', 'rupees', '.in', 'bengaluru', 'bangalore', 'mumbai', 'delhi'];
-
-    let irlScore = 0;
-    let indScore = 0;
-
-    irishHints.forEach(h => {
-      if (combined.includes(h)) irlScore++;
-    });
-    indianHints.forEach(h => {
-      if (combined.includes(h)) indScore++;
-    });
-
-    if (irlScore > indScore && irlScore > 0) {
-      return { entityCode: 'IRL', confidence: 'medium' };
-    }
-    if (indScore > irlScore && indScore > 0) {
-      return { entityCode: 'IND', confidence: 'medium' };
-    }
-
-    return { entityCode: null, confidence: 'none' };
   }
 
   /**
@@ -649,110 +604,4 @@ export class AdminDocumentService {
     }
   }
 
-  /**
-   * Ingest documents from an inbound email sent to contact@kdadks.com
-   * Resolves target entity automatically or flags for review
-   */
-  static async ingestEmailDocuments(payload: InboundEmailPayload): Promise<AdminDocument[]> {
-    const ingested: AdminDocument[] = [];
-    const dateStr = payload.date || new Date().toISOString();
-
-    // 1. Detect target entity if not passed explicitly
-    let targetCompanyId = payload.company_settings_id || null;
-    let detectedEntityCode: DocumentEntityCode | null = null;
-
-    if (!targetCompanyId) {
-      const detected = this.detectEntityFromEmail({
-        subject: payload.subject,
-        from: payload.from,
-        textBody: payload.textBody,
-        htmlBody: payload.htmlBody,
-      });
-
-      if (detected.entityCode) {
-        detectedEntityCode = detected.entityCode;
-        try {
-          const { data: companies } = await supabase
-            .from('company_settings')
-            .select('id, is_default, country:countries(code), cro_number, vat_number')
-            .eq('is_active', true);
-
-          if (companies) {
-            type CompanyRow = {
-              id: string;
-              is_default?: boolean | null;
-              country?: { code?: string } | Array<{ code?: string }> | null;
-              cro_number?: string | null;
-              vat_number?: string | null;
-            };
-            const rows = companies as CompanyRow[];
-            const match = rows.find(c => {
-              const countryObj = Array.isArray(c.country) ? c.country[0] : c.country;
-              const code = (countryObj?.code || '').toUpperCase();
-              const isIrish = code === 'IE' || code === 'IRL' || Boolean(c.cro_number) || Boolean(c.vat_number);
-              return detected.entityCode === 'IRL' ? isIrish : !isIrish;
-            });
-            if (match) targetCompanyId = match.id;
-          }
-        } catch {
-          // ignore error
-        }
-      }
-    }
-
-    const associationStatus: EntityAssociationStatus = targetCompanyId ? 'associated' : 'pending_review';
-
-    for (const att of payload.attachments) {
-      let fileBytes: Uint8Array;
-      if (typeof att.content === 'string') {
-        if (att.content.startsWith('data:')) {
-          const base64Data = att.content.split(',')[1];
-          const binaryStr = atob(base64Data);
-          fileBytes = new Uint8Array(binaryStr.length);
-          for (let i = 0; i < binaryStr.length; i++) {
-            fileBytes[i] = binaryStr.charCodeAt(i);
-          }
-        } else {
-          try {
-            const binaryStr = atob(att.content);
-            fileBytes = new Uint8Array(binaryStr.length);
-            for (let i = 0; i < binaryStr.length; i++) {
-              fileBytes[i] = binaryStr.charCodeAt(i);
-            }
-          } catch {
-            fileBytes = new TextEncoder().encode(att.content);
-          }
-        }
-      } else {
-        fileBytes = new Uint8Array(0);
-      }
-
-      const file = new File([fileBytes], att.filename, {
-        type: att.contentType || 'application/octet-stream',
-      });
-
-      const doc = await this.uploadDocument({
-        file,
-        title: att.filename,
-        category: 'email_attachment',
-        description: `Ingested from email: "${payload.subject}" from ${payload.from}`,
-        tags: [
-          'email-ingestion',
-          'contact@kdadks.com',
-          detectedEntityCode ? `entity-${detectedEntityCode.toLowerCase()}` : 'unassigned-entity'
-        ],
-        source: 'email',
-        source_email: payload.from,
-        source_email_subject: payload.subject,
-        source_email_date: dateStr,
-        entity_type: 'email',
-        company_settings_id: targetCompanyId,
-        entity_association_status: associationStatus,
-      });
-
-      ingested.push(doc);
-    }
-
-    return ingested;
-  }
 }

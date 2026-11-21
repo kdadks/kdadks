@@ -1,5 +1,5 @@
 /**
- * Types for Admin Document Library, Inbound Email Ingestion, and Entity Attachments
+ * Types for Admin Document Library and Entity Attachments
  */
 
 export type DocumentCategory =
@@ -91,24 +91,6 @@ export interface DocumentFilters {
   source?: DocumentSource | 'all';
   startDate?: string;
   endDate?: string;
-  company_settings_id?: string | null;
-}
-
-export interface InboundEmailAttachment {
-  filename: string;
-  content: string; // Base64 or plain string
-  contentType: string;
-  size?: number;
-}
-
-export interface InboundEmailPayload {
-  from: string;
-  to?: string;
-  subject: string;
-  date?: string;
-  textBody?: string;
-  htmlBody?: string;
-  attachments: InboundEmailAttachment[];
   company_settings_id?: string | null;
 }
 
