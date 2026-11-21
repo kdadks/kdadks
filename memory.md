@@ -1,6 +1,6 @@
 # Project Memory — KDADKS Website
 
-> Auto-updated by AI agent after every implementation. Last updated: 2026-11-20 (Added dedicated subroutes and bidirectional URL sync for: Roles & RBAC 4 tabs [/admin/roles/catalog, /admin/roles/assignments, /admin/roles/matrix, /admin/roles/audit] & actions [/admin/roles/create, /admin/roles/edit/:id, /admin/roles/invite, /admin/roles/assign, /admin/roles/assignments/edit/:id]; Customers [/admin/customers/create, /admin/customers/view/:id, /admin/customers/edit/:id]; Contracts 3 tabs [/admin/contracts/dashboard, /admin/contracts/list, /admin/contracts/templates] & actions [/admin/contracts/create, /admin/contracts/view/:id, /admin/contracts/edit/:id]; Quotes 2 tabs [/admin/quotes/dashboard, /admin/quotes/list] & actions [/admin/quotes/create, /admin/quotes/view/:id, /admin/quotes/edit/:id]; Opportunities 3 tabs [/admin/opportunities/dashboard, /admin/opportunities/list, /admin/opportunities/create] & actions [/admin/opportunities/view/:id, /admin/opportunities/edit/:id]; and Leads 4 tabs [/admin/leads/dashboard, /admin/leads/list, /admin/leads/tasks, /admin/leads/timeline] & actions [/admin/leads/create, /admin/leads/view/:id, /admin/leads/edit/:id])
+> Auto-updated by AI agent after every implementation. Last updated: 2026-11-21 (Added authenticated Microsoft 365 / Power Automate inbound email ingestion with Graph attachment payload support and explicit storage/database error handling.)
 
 A comprehensive knowledge base for the KDADKS website codebase. This file serves as a single source of truth for project architecture, conventions, patterns, menu structures, and key implementation details.
 
@@ -977,7 +977,9 @@ Provides an enterprise-grade centralized document vault and distributed contextu
   1. **Direct UI Upload:** Single and multi-file drag-and-drop file upload dialog (`DocumentUploadModal.tsx`) with category assignment (`general`, `income_invoice`, `expense_invoice`, `customer_invoice`, `vendor_bill`, `contract_agreement`, `bank_proof`, `tax_compliance`, `receipt`, `identity_proof`, `email_attachment`, `other`), title, description, tags, and entity selection (`useCompanyContext`).
   2. **Contextual Entity Attachments:** Embedded in forms across the Admin Portal via reusable `<DocumentAttachmentZone>` (Income, Expenses, etc.).
   3. **Inbound Email Ingestion (`contact@kdadks.com`):**
-     - Netlify serverless webhook function `netlify/functions/inbound-email.js` receives inbound email payloads (e.g. from Exchange, SendGrid Inbound Parse, Postmark, or Mailgun) with automatic entity heuristics.
+     - Netlify serverless webhook function `netlify/functions/inbound-email.js` accepts authenticated JSON payloads from Microsoft 365 / Power Automate, including Graph `contentBytes` attachments.
+     - Microsoft 365 mailbox delivery must be connected to the webhook with a Power Automate flow; the endpoint does not receive email directly from SMTP.
+     - Requires `INBOUND_EMAIL_WEBHOOK_SECRET` plus a Supabase server-side secret key. Upload and metadata failures return errors instead of success-shaped records.
      - Extracts base64 attachments, uploads them into Supabase Storage under `email_attachment/`, and records metadata in `documents` with `source: 'email'`, `source_email: from`, `source_email_subject: subject`, `document_number`, and original timestamp.
      - UI modal `InboundEmailSimulatorModal.tsx` provides setup instructions, copyable address, and an interactive testing simulator allowing staff to test entity auto-detection, force Ireland/India routing, or test unassigned review flows.
 - **Single & Bulk Downloads:**

@@ -238,22 +238,33 @@ export const InboundEmailSimulatorModal: React.FC<InboundEmailSimulatorModalProp
                 </h4>
                 <ol className="list-decimal pl-5 space-y-1.5 text-gray-600 leading-relaxed">
                   <li>
-                    <strong>Email Delivery:</strong> An email with attachments arrives at <code className="bg-gray-100 px-1 py-0.5 rounded font-mono">contact@kdadks.com</code>.
+                    <strong>Email Delivery:</strong> An email with attachments arrives at the Microsoft 365 mailbox <code className="bg-gray-100 px-1 py-0.5 rounded font-mono">contact@kdadks.com</code>. Delivery alone does not invoke the Netlify function.
                   </li>
                   <li>
-                    <strong>Webhook Forwarding:</strong> Exchange / SendGrid / Postmark forwards the payload to the serverless function:
+                    <strong>Forwarding (required):</strong> Create a Microsoft Power Automate flow triggered by <em>When a new email arrives (V3)</em>, retrieve each attachment's content, then POST JSON to:
                     <div className="mt-1 p-2 bg-gray-100 rounded font-mono text-[11px] text-gray-800 break-all">
-                      POST /.netlify/functions/inbound-email
+                      POST https://kdadks.com/.netlify/functions/inbound-email
                     </div>
                   </li>
                   <li>
-                    <strong>Storage Extraction:</strong> Attachments are saved to the Supabase storage bucket <code className="bg-gray-100 px-1 py-0.5 rounded font-mono">admin-documents</code> under <code className="bg-gray-100 px-1 py-0.5 rounded font-mono">email_attachment/</code>.
+                    <strong>Secure request:</strong> Set <code className="bg-gray-100 px-1 py-0.5 rounded font-mono">INBOUND_EMAIL_WEBHOOK_SECRET</code> in Netlify and send it as <code className="bg-gray-100 px-1 py-0.5 rounded font-mono">Authorization: Bearer &lt;secret&gt;</code>. The function also needs <code className="bg-gray-100 px-1 py-0.5 rounded font-mono">SUPABASE_SECRET_KEY</code> (or <code className="bg-gray-100 px-1 py-0.5 rounded font-mono">SUPABASE_SERVICE_ROLE_KEY</code>).
                   </li>
                   <li>
-                    <strong>Metadata Record:</strong> A record is created in the <code className="bg-gray-100 px-1 py-0.5 rounded font-mono">documents</code> table with the sender email, subject, timestamp, and size.
+                    <strong>Attachment payload:</strong> Send each attachment's base64 <code className="bg-gray-100 px-1 py-0.5 rounded font-mono">contentBytes</code> as <code className="bg-gray-100 px-1 py-0.5 rounded font-mono">content</code>:
+                    <pre className="mt-1 p-2 bg-gray-100 rounded text-[10px] text-gray-800 whitespace-pre-wrap break-all">{`{
+  "from": "vendor@example.com",
+  "to": "contact@kdadks.com",
+  "subject": "Invoice",
+  "date": "2026-11-21T12:00:00Z",
+  "attachments": [{
+    "filename": "invoice.pdf",
+    "contentType": "application/pdf",
+    "content": "<base64 contentBytes>"
+  }]
+}`}</pre>
                   </li>
                   <li>
-                    <strong>Library Visibility:</strong> The document appears immediately in the Admin Document Library with a special <span className="bg-purple-100 text-purple-800 px-1 rounded font-semibold">Email</span> badge!
+                    <strong>Storage and visibility:</strong> Attachments are saved to Supabase Storage (<code className="bg-gray-100 px-1 py-0.5 rounded font-mono">admin-documents</code>) and recorded in <code className="bg-gray-100 px-1 py-0.5 rounded font-mono">documents</code>. They then appear in the Admin Document Library with an <span className="bg-purple-100 text-purple-800 px-1 rounded font-semibold">Email</span> badge.
                   </li>
                 </ol>
               </div>
