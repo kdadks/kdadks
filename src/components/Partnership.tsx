@@ -664,8 +664,7 @@ const Partnership = () => {
                     Contact our partnership team for detailed discussions about collaboration opportunities.
                   </p>
                   <p className="text-blue-700 text-sm">
-                    Email: partnerships@kdadks.com<br/>
-                    Phone: +91 7982303199
+                    Email: partnerships@kdadks.com
                   </p>
                 </div>
               </div>

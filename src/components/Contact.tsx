@@ -158,12 +158,6 @@ const Contact = () => {
     },
     {
       icon: Phone,
-      title: 'Call Us (India)',
-      details: '+91-7982303199',
-      link: 'tel:+91-7982303199',
-    },
-    {
-      icon: Phone,
       title: 'Call Us (Ireland)',
       details: '+353-871673225',
       link: 'tel:+353-871673225',

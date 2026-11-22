@@ -1,5 +1,5 @@
 import React from 'react'
-import { Facebook, Twitter, Instagram, Linkedin, Mail, Phone, MapPin } from 'lucide-react'
+import { Facebook, Twitter, Instagram, Linkedin, Mail, MapPin } from 'lucide-react'
 
 const Footer = () => {
   const footerLinks = {
@@ -68,10 +68,6 @@ const Footer = () => {
               <div className="flex items-center space-x-2 text-sm">
                 <Mail className="w-4 h-4 text-primary-400" />
                 <span className="text-gray-400">contact@kdadks.com</span>
-              </div>
-              <div className="flex items-center space-x-2 text-sm">
-                <Phone className="w-4 h-4 text-primary-400" />
-                <span className="text-gray-400">+91 7982303199</span>
               </div>
               <div className="flex items-center space-x-2 text-sm">
                 <MapPin className="w-4 h-4 text-primary-400" />

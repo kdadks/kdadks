@@ -370,7 +370,6 @@ Edit `tailwind.config.js` to customize:
 For technical support or questions about this website:
 
 - **Email**: kdadks@outlook.com
-- **Phone**: +91 7982303199
 - **Address**: Lucknow, Uttar Pradesh, India
 
 ## 📄 License

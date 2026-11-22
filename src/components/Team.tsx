@@ -14,7 +14,7 @@ interface TeamMember {
 
 const Team = () => {
   const teamMembers: TeamMember[] = [
-    
+
     {
       name: 'Mrs.D Sharma',
       role: 'Founder',
@@ -23,9 +23,9 @@ const Team = () => {
       specialties: ['Clinical Research', 'Patient Care Management', 'ICU', 'Respiratory Care', 'Nephrology', 'Neurology', 'Diabetic Care', 'Oncology Research'],
       background: 'As a registered nurse, Mrs Sharma combines deep clinical knowledge with a strong commitment to patient safety, ethical research, and holistic care. Her background as a Retired Army Officer further reinforces her discipline, adaptability, and crisis management skills—key strengths in fast-paced medical environments.'
     },
-    
+
     {
-      name: 'K P Srivastav',
+      name: 'K P Sriva',
       role: 'Co-Founder',
       description: 'K P Srivastav is a distinguished Co-Founder with over 25 years of experience in the Information Technology industry. A veteran leader bridging traditional technology with cutting-edge innovations, K P has pioneered advancements in AI, Machine Learning, Agentic systems, and Digital Twin technologies. His expertise spans enterprise solutions, digital transformation, and strategic technology implementation across diverse sectors. He also possesses vast experience in CRM platforms such as Salesforce and Siebel, as well as Oracle Supply Chain and Field Service Management application stacks.',
       experience: '25+ years',
@@ -33,7 +33,7 @@ const Team = () => {
       background: 'With a career spanning traditional IT infrastructure to next-generation technologies, Kumar has led numerous successful projects in AI, ML, and digital twin implementations. His expertise extends to CRM systems like Salesforce and Siebel, and comprehensive knowledge of Oracle\'s supply chain and field service management solutions. His strategic vision and technical acumen have positioned him as a key figure in driving technological innovation and business growth.'
     },
     {
-      name: 'Amit Ranjan',
+      name: 'A Ranjan',
       role: 'Chief Technology Officer',
       description: 'Amit Ranjan is a seasoned technology executive with over 25 years of experience leading transformative digital initiatives. A dynamic leader and strategic thinker, he brings a powerful blend of technical expertise and visionary leadership to our organization. Known for delivering scalable enterprise solutions, Amit has a strong track record in product management, enterprise development, and emerging technologies such as React and Artificial Intelligence.',
       experience: '25 years',
@@ -57,7 +57,7 @@ const Team = () => {
       background: 'Mrs R Joshi brings 15 years of dedicated experience in the finance industry, providing strategic direction and financial oversight. Her expertise in corporate strategy and business growth has been essential in steering the organization toward sustained success.'
     },
     {
-      name: 'Kumar Prateek Srivastav',
+      name: 'Prateek Sri',
       role: 'Managing Director',
       company: 'RaahiRides',
       description: 'Kumar Prateek Srivastav has over 15 years of travel industry experience, leading a trusted government-authorized agency. He offers top travel advice, seamless bookings, and fleet management solutions, ensuring exceptional service for corporate travel and vacations.',
@@ -66,7 +66,7 @@ const Team = () => {
       background: 'Leading a government-authorized travel agency, Kumar has built a reputation for reliability and excellence in the travel industry, specializing in both corporate and leisure travel solutions.'
     },
     {
-      name: 'Mrs. Deepika Ranjan',
+      name: 'Mrs. D Ranjan',
       role: 'Managing Director',
       company: 'Nirchal',
       description: 'With over 10 years in the garment industry, Deepika founded her boutique to craft unique clothing that helps customers express their beauty. From custom dresses to tailored suits, her designs ensure clients feel confident and stylish, making her boutique a go-to destination for personalized clothing.',
@@ -102,7 +102,7 @@ const Team = () => {
             Meet Our Visionary Leaders
           </h2>
           <p className="text-xl text-secondary-600 max-w-3xl mx-auto">
-            Our diverse team brings together decades of experience across healthcare, technology, 
+            Our diverse team brings together decades of experience across healthcare, technology,
             travel, and fashion industries to deliver exceptional services.
           </p>
         </div>
@@ -212,7 +212,7 @@ const Team = () => {
               Ready to Work With Our Expert Team?
             </h3>
             <p className="text-primary-100 mb-6 max-w-2xl mx-auto">
-              Connect with our experienced leaders to explore how we can help transform your business 
+              Connect with our experienced leaders to explore how we can help transform your business
               across healthcare, technology, travel, and fashion sectors.
             </p>
             <a

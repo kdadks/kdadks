@@ -86,7 +86,6 @@ const SEOContent = () => {
             <span itemProp="addressLocality">Lucknow</span>, 
             <span itemProp="addressRegion">Uttar Pradesh</span>, 
             <span itemProp="addressCountry">India</span><br />
-            Phone: <span itemProp="telephone">+91 7982303199</span><br />
             Email: <span itemProp="email">kdadks@outlook.com</span>
           </address>
         </div>
@@ -124,8 +123,7 @@ const SEOContent = () => {
           <h3 itemProp="name">How can I contact Kdadks for services?</h3>
           <div itemScope itemProp="acceptedAnswer" itemType="https://schema.org/Answer">
             <div itemProp="text">
-              You can contact Kdadks by phone at +91 7982303199, email at kdadks@outlook.com, 
-              or through the contact form on our website.
+              You can contact Kdadks by email at kdadks@outlook.com or through the contact form on our website.
             </div>
           </div>
         </div>

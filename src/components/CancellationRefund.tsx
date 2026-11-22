@@ -268,7 +268,6 @@ const CancellationRefund = () => {
                 <p>For cancellation and refund requests:</p>
                 <div className="bg-gray-50 p-4 rounded-lg">
                   <p><strong>Email:</strong> kdadks@outlook.com</p>
-                  <p><strong>Phone:</strong> +91 7982303199</p>
                   <p><strong>Address:</strong> Lucknow, Uttar Pradesh, India</p>
                   <p><strong>Support Hours:</strong> Monday to Saturday, 9 AM to 6 PM</p>
                 </div>

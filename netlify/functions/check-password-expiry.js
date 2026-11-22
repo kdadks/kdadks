@@ -84,7 +84,7 @@ PASSWORD REQUIREMENTS:
 
 Please change your password immediately to avoid account lockout.
 
-If you need assistance, contact HR at contact@kdadks.com or call +91 7982303199.
+If you need assistance, contact HR at contact@kdadks.com.
 
 Best regards,
 HR Department
@@ -158,7 +158,7 @@ Kdadks
             <div class="cta-button">
                 <a href="https://kdadks.com/employee/login">🔐 Change Password Now</a>
             </div>
-            <p style="color: #4b5563;">Need help? Contact HR at <a href="mailto:contact@kdadks.com">contact@kdadks.com</a> or call +91 7982303199</p>
+            <p style="color: #4b5563;">Need help? Contact HR at <a href="mailto:contact@kdadks.com">contact@kdadks.com</a></p>
         </div>
         <div class="footer">
             <p><strong>Kdadks</strong></p>

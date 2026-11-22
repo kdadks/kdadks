@@ -48,7 +48,6 @@ export const pageSEO = {
       },
       "contactPoint": {
         "@type": "ContactPoint",
-        "telephone": "+91-7982303199",
         "contactType": "customer service",
         "email": "kdadks@outlook.com"
       },
@@ -128,7 +127,7 @@ export const pageSEO = {
   },
   contact: {
     title: "Contact Kdadks - Get Professional Services | Lucknow, India",
-    description: "Contact Kdadks for IT consulting, healthcare, fashion, and travel services. Located in Lucknow, India. Call +91 7982303199 or email kdadks@outlook.com",
+    description: "Contact Kdadks for IT consulting, healthcare, fashion, and travel services. Located in Lucknow, India. Email kdadks@outlook.com or visit our website.",
     keywords: ["contact kdadks", "business inquiry", "service request", "Lucknow office", "professional consultation"],
     structuredData: {
       "@context": "https://schema.org",
@@ -136,7 +135,6 @@ export const pageSEO = {
       "mainEntity": {
         "@type": "Organization",
         "name": "Kdadks",
-        "telephone": "+91-7982303199",
         "email": "kdadks@outlook.com",
         "address": {
           "@type": "PostalAddress",

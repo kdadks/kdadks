@@ -195,7 +195,6 @@ const TermsConditions = () => {
                 <p>For questions about these Terms & Conditions, contact us:</p>
                 <div className="bg-gray-50 p-4 rounded-lg">
                   <p><strong>Email:</strong> kdadks@outlook.com</p>
-                  <p><strong>Phone:</strong> +91 7982303199</p>
                   <p><strong>Address:</strong> Lucknow, Uttar Pradesh, India</p>
                 </div>
               </div>

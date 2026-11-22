@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react'
-import { Headphones, Mail, Phone, MessageCircle, Clock, ArrowLeft, Send, CheckCircle, Shield } from 'lucide-react'
+import { Headphones, Mail, MessageCircle, Clock, ArrowLeft, Send, CheckCircle, Shield } from 'lucide-react'
 import ReCaptchaEnterprise, { ReCaptchaEnterpriseRef } from './ui/ReCaptchaEnterprise'
 import { useToast } from './ui/ToastProvider'
 
@@ -176,14 +176,6 @@ const CustomerSupport = () => {
 
   const supportChannels = [
     {
-      icon: Phone,
-      title: 'Phone Support',
-      description: 'Speak with our support team',
-      contact: '+91 7982303199',
-      availability: 'Mon-Fri, 9:00 AM - 6:00 PM IST',
-      action: 'Call Now'
-    },
-    {
       icon: Mail,
       title: 'Email Support',
       description: 'Send us a detailed message',
@@ -283,7 +275,7 @@ const CustomerSupport = () => {
         </div>
 
         {/* Support Channels */}
-        <div className="grid md:grid-cols-3 gap-6 mb-12">
+        <div className="grid md:grid-cols-2 gap-6 mb-12 max-w-4xl mx-auto">
           {supportChannels.map((channel, index) => {
             const Icon = channel.icon
             return (

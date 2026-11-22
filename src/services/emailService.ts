@@ -793,7 +793,7 @@ ${details.invoiceId ? `- Invoice ID: ${details.invoiceId}` : ''}
 
 Thank you for choosing Kdadks.
 
-If you have any questions, please contact us at kdadks@outlook.com or call +91 7982303199.
+If you have any questions, please contact us at kdadks@outlook.com.
 
 Best regards,
 Kdadks
@@ -875,7 +875,6 @@ Lucknow, India
         <p>If you have any questions about this transaction, please don't hesitate to contact us:</p>
         <ul>
             <li>Email: contact@kdadks.com</li>
-            <li>Phone: +91 7982303199</li>
         </ul>
         
         <div class="footer">
@@ -1060,7 +1059,7 @@ ${details.paymentUrl}
 
 This payment request will expire in 72 hours.
 
-If you have any questions, please contact us at contact@kdadks.com or +91 7982303199.
+If you have any questions, please contact us at contact@kdadks.com.
 
 Best regards,
 Kdadks
@@ -1165,8 +1164,7 @@ www.kdadks.com
             
             <div class="contact-info">
                 <strong>Contact Information:</strong><br>
-                Email: contact@kdadks.com<br>
-                Phone: +91 7982303199
+                Email: contact@kdadks.com
             </div>
         </div>
         
@@ -1254,7 +1252,7 @@ PASSWORD REQUIREMENTS:
 
 Please change your password immediately to avoid account lockout.
 
-If you need assistance, contact the HR department at contact@kdadks.com or call +91 7982303199.
+If you need assistance, contact the HR department at contact@kdadks.com.
 
 Best regards,
 HR Department
@@ -1493,8 +1491,7 @@ This is an automated security notification. Please do not reply to this email.
             <div class="contact-info">
                 <strong>Need Help?</strong><br>
                 If you have any questions or need assistance changing your password, please contact:<br><br>
-                📧 Email: contact@kdadks.com<br>
-                📞 Phone: +91 7982303199
+                📧 Email: contact@kdadks.com
             </div>
         </div>
         
@@ -1578,7 +1575,6 @@ If you did not request this password reset or have concerns about your account s
 
 Contact Information:
 Email: contact@kdadks.com
-Phone: +91 7982303199
 
 Best regards,
 HR Department
@@ -1823,8 +1819,7 @@ This is an automated security notification. Please do not reply to this email.
                 <strong>Security Concerns?</strong><br>
                 If you did not request this password reset or have concerns about your account security, 
                 please contact the HR department immediately:<br><br>
-                📧 Email: contact@kdadks.com<br>
-                📞 Phone: +91 7982303199
+                📧 Email: contact@kdadks.com
             </div>
         </div>
         
