@@ -209,7 +209,7 @@ export const DocumentLibrary: React.FC = () => {
       return (
         <span
           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300"
-          title="Ireland Entity (KDADKS Limited)"
+          title="Ireland Entity (Kdadks Incorporation Limited)"
         >
           <span>🇮🇪</span> IRL
         </span>

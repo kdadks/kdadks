@@ -109,6 +109,7 @@ export interface TermsTemplate {
   content: string;
   is_default: boolean;
   is_active: boolean;
+  entity_law?: 'IRL' | 'IND' | 'ALL';
   created_at: string;
   updated_at: string;
 }

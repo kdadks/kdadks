@@ -6,6 +6,7 @@ import {
   Calendar
 } from 'lucide-react';
 import type { Invoice } from '../../types/invoice';
+import { isInvoiceIrish, getEffectiveInvoiceTerms } from '../../data/invoiceTermsTemplates';
 
 interface InvoiceGeneratorProps {
   invoice?: Invoice;
@@ -186,12 +187,17 @@ const InvoiceGenerator: React.FC<InvoiceGeneratorProps> = ({
         )}
 
         {/* Terms */}
-        {invoice.terms_conditions && (
-          <div className="mt-4">
-            <h4 className="text-sm font-medium text-gray-700 mb-2">Terms & Conditions:</h4>
-            <p className="text-sm text-gray-600">{invoice.terms_conditions}</p>
-          </div>
-        )}
+        {(() => {
+          const isIrish = isInvoiceIrish(invoice, invoice?.company_settings);
+          const terms = getEffectiveInvoiceTerms(invoice.terms_conditions, isIrish);
+          if (!terms) return null;
+          return (
+            <div className="mt-4">
+              <h4 className="text-sm font-medium text-gray-700 mb-2">Terms & Conditions:</h4>
+              <p className="text-sm text-gray-600 whitespace-pre-wrap">{terms}</p>
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

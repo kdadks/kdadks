@@ -38,6 +38,15 @@ import { CreateInvoice } from './CreateInvoice';
 import { EditInvoice } from './EditInvoice';
 import { getTaxLabel, getTaxRegistrationLabel, validateTaxRegistration, getDefaultTaxRate, getClassificationCodeLabel, getCompanyTaxFields } from '../../utils/taxUtils';
 import { getPrimaryCustomerId } from '../../utils/customerCodeUtils';
+import {
+  isCompanyIrish,
+  isInvoiceIrish,
+  isIndianTermsContent,
+  getEffectiveInvoiceTerms,
+  DEFAULT_IRISH_INVOICE_TERMS,
+  DEFAULT_INDIAN_INVOICE_TERMS,
+  getEntityTermsTemplates
+} from '../../data/invoiceTermsTemplates';
 import type { Invoice, InvoiceFilters, InvoiceStats, Customer, Product, CompanySettings, InvoiceSettings, Country, CreateProductData, CreateCustomerData, CreateInvoiceData, CreateInvoiceItemData, TermsTemplate } from '../../types/invoice';
 
 interface InvoiceManagementProps {
@@ -538,18 +547,24 @@ const getBankingCodeField = (company: CompanySettings | undefined | null): keyof
     // Force reload terms templates for create invoice tab
     let defaultTermsContent = '';
     let defaultTemplateId = '';
+    const isIrish = isCompanyIrish(selectedCompany);
     try {
-      const templates = await invoiceService.getTermsTemplates();
+      const templates = await invoiceService.getTermsTemplates(selectedCompany?.id, isIrish);
       setTermsTemplates(templates);
       
       // Set default terms from template
-      const generalTemplate = templates.find(t => t.category === 'general' && t.is_default);
+      const generalTemplate = templates.find(t => t.category === 'general' && t.is_default) ||
+                              templates.find(t => t.is_default) ||
+                              templates[0];
       if (generalTemplate) {
         defaultTermsContent = generalTemplate.content;
         defaultTemplateId = generalTemplate.id;
+      } else {
+        defaultTermsContent = isIrish ? DEFAULT_IRISH_INVOICE_TERMS : DEFAULT_INDIAN_INVOICE_TERMS;
       }
     } catch (error) {
       console.error('Failed to load terms templates:', error);
+      defaultTermsContent = isIrish ? DEFAULT_IRISH_INVOICE_TERMS : DEFAULT_INDIAN_INVOICE_TERMS;
     }
     
     const today = new Date().toISOString().split('T')[0];
@@ -685,13 +700,25 @@ const getBankingCodeField = (company: CompanySettings | undefined | null): keyof
       // Auto-populate intl banking defaults based on the selected customer's currency
       const selectedCustomer = customers.find(c => c.id === value);
       const currencyCode = getCurrencyInfo(selectedCustomer).code;
+      const isCustomerIrish = currencyCode === 'EUR' || selectedCustomer?.country_id === 'IE' || selectedCustomer?.country_id === 'IRL';
+      const isIrish = isCompanyIrish(selectedCompany) || isCustomerIrish;
       const intlDefaults = currencyCode !== 'INR' ? getIntlBankingDefaults(currencyCode) : {};
 
-      setInvoiceFormData(prev => ({
-        ...prev,
-        customer_id: value as string,
-        ...intlDefaults
-      }));
+      // If customer/company is Irish, ensure Indian terms are replaced with Irish law terms
+      setInvoiceFormData(prev => {
+        let updatedTerms = prev.terms_conditions;
+        if (isIrish && (!updatedTerms || isIndianTermsContent(updatedTerms))) {
+          updatedTerms = DEFAULT_IRISH_INVOICE_TERMS;
+        } else if (!isIrish && !updatedTerms) {
+          updatedTerms = DEFAULT_INDIAN_INVOICE_TERMS;
+        }
+        return {
+          ...prev,
+          customer_id: value as string,
+          terms_conditions: updatedTerms,
+          ...intlDefaults
+        };
+      });
       return;
     }
     
@@ -1551,12 +1578,15 @@ const getBankingCodeField = (company: CompanySettings | undefined | null): keyof
           editCurrency
         );
 
+        const isIrishInvoice = isInvoiceIrish(fullInvoice, fullInvoice.company_settings || selectedCompany);
+        const resolvedEditTerms = getEffectiveInvoiceTerms(fullInvoice.terms_conditions, isIrishInvoice);
+
         const formData = {
           customer_id: fullInvoice.customer_id,
           invoice_date: fullInvoice.invoice_date,
           due_date: fullInvoice.due_date || '',
           notes: fullInvoice.notes || '',
-          terms_conditions: fullInvoice.terms_conditions || '',
+          terms_conditions: resolvedEditTerms,
           project_title: fullInvoice.project_title || '',
           estimated_time: fullInvoice.estimated_time || '',
           company_contact_name: fullInvoice.company_contact_name || '',
@@ -1612,10 +1642,11 @@ const getBankingCodeField = (company: CompanySettings | undefined | null): keyof
   const ensureDataLoadedForEdit = async () => {
     try {
       if (customers.length === 0 || products.length === 0 || termsTemplates.length === 0) {
+        const isIrishEdit = isInvoiceIrish(selectedInvoice, selectedInvoice?.company_settings || selectedCompany);
         const [customersData, productsData, termsData] = await Promise.all([
           customers.length === 0 ? invoiceService.getCustomers({}, 1, 1000) : Promise.resolve({ data: customers }),
           products.length === 0 ? invoiceService.getProducts({}, 1, 1000) : Promise.resolve({ data: products }),
-          termsTemplates.length === 0 ? invoiceService.getTermsTemplates() : Promise.resolve(termsTemplates)
+          termsTemplates.length === 0 ? invoiceService.getTermsTemplates(selectedCompany?.id, isIrishEdit) : Promise.resolve(termsTemplates)
         ]);
         
         if (customers.length === 0) setCustomers(customersData.data || []);
@@ -2655,7 +2686,9 @@ const getBankingCodeField = (company: CompanySettings | undefined | null): keyof
       }
       
       // Terms & Conditions - compact and clean
-      if (fullInvoice.terms_conditions) {
+      const isIrishPdf = isInvoiceIrish(fullInvoice, company);
+      const termsToPrint = getEffectiveInvoiceTerms(fullInvoice.terms_conditions, isIrishPdf);
+      if (termsToPrint) {
         downloadPdf.setTextColor(37, 99, 235);
         downloadPdf.setFontSize(8);
         downloadPdf.setFont('helvetica', 'bold');
@@ -2665,7 +2698,7 @@ const getBankingCodeField = (company: CompanySettings | undefined | null): keyof
         downloadPdf.setFontSize(5.5);
         downloadPdf.setFont('helvetica', 'normal');
         downloadPdf.setTextColor(60, 60, 60);
-        const termsLines = downloadPdf.splitTextToSize(fullInvoice.terms_conditions, 180);
+        const termsLines = downloadPdf.splitTextToSize(termsToPrint, 180);
         downloadPdf.text(termsLines, leftMargin, yPos);
         yPos += termsLines.length * 2.5 + 5;
       }
@@ -3625,7 +3658,9 @@ const getBankingCodeField = (company: CompanySettings | undefined | null): keyof
       }
       
       // Terms & Conditions - compact and clean
-      if (fullInvoice.terms_conditions) {
+      const isIrishEmailPdf = isInvoiceIrish(fullInvoice, company);
+      const termsToPrintEmail = getEffectiveInvoiceTerms(fullInvoice.terms_conditions, isIrishEmailPdf);
+      if (termsToPrintEmail) {
         emailPdf.setTextColor(37, 99, 235);
         emailPdf.setFontSize(8);
         emailPdf.setFont('helvetica', 'bold');
@@ -3635,7 +3670,7 @@ const getBankingCodeField = (company: CompanySettings | undefined | null): keyof
         emailPdf.setFontSize(5.5);
         emailPdf.setFont('helvetica', 'normal');
         emailPdf.setTextColor(60, 60, 60);
-        const termsLines = emailPdf.splitTextToSize(fullInvoice.terms_conditions, 90);
+        const termsLines = emailPdf.splitTextToSize(termsToPrintEmail, 90);
         emailPdf.text(termsLines, leftSectionStart, yPos);
         yPos += termsLines.length * 2.5 + 4;
       }
@@ -4053,10 +4088,11 @@ const getBankingCodeField = (company: CompanySettings | undefined | null): keyof
         setTotalPages(invoicesData.total_pages);
       } else if (activeTab === 'create-invoice') {
         const entityFilter = { company_settings_id: selectedCompany?.id };
+        const isIrishTab = isCompanyIrish(selectedCompany);
         const [customersData, productsData, termsData, previewNumber] = await Promise.all([
           invoiceService.getCustomers(entityFilter, 1, 1000),
           invoiceService.getProducts({}, 1, 1000),
-          invoiceService.getTermsTemplates(),
+          invoiceService.getTermsTemplates(selectedCompany?.id, isIrishTab),
           invoiceService.previewInvoiceNumber(selectedCompany?.id).catch(err => {
             console.warn('Failed to preview invoice number on tab load:', err);
             return 'INV-PREVIEW';
@@ -5584,6 +5620,8 @@ const getBankingCodeField = (company: CompanySettings | undefined | null): keyof
           const invCurrency = currencyInfo.code;
           const isIndianCompany = company?.country?.code === 'IN' || company?.country?.code === 'IND' ||
             company?.country_id?.toUpperCase() === 'IN' || company?.country_id?.toUpperCase() === 'IND';
+          const isIrishPreview = isInvoiceIrish(null, company);
+          const effectivePreviewTerms = getEffectiveInvoiceTerms(invoiceFormData.terms_conditions, isIrishPreview);
           const hasIndianBanking = (!isIndianCompany || isIndianCurrency) && !!(company?.bank_name || company?.iban || company?.swift_bic);
           const hasIntlBanking = !!(isIndianCompany && !isIndianCurrency &&
             (invoiceFormData.intl_account_name || invoiceFormData.intl_account_number));
@@ -5629,10 +5667,10 @@ const getBankingCodeField = (company: CompanySettings | undefined | null): keyof
             <div className="space-y-4">
               {hasBanking ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {invoiceFormData.terms_conditions && (
+                  {effectivePreviewTerms && (
                     <div>
                       <div className="font-semibold text-gray-900 mb-2 text-sm">Terms & Conditions:</div>
-                      <div className="text-xs text-gray-600 whitespace-pre-wrap leading-relaxed">{invoiceFormData.terms_conditions}</div>
+                      <div className="text-xs text-gray-600 whitespace-pre-wrap leading-relaxed">{effectivePreviewTerms}</div>
                     </div>
                   )}
                   <div>
@@ -5656,14 +5694,14 @@ const getBankingCodeField = (company: CompanySettings | undefined | null): keyof
                   </div>
                 </div>
               ) : (
-                invoiceFormData.terms_conditions && (
+                effectivePreviewTerms && (
                   <div>
                     <div className="font-semibold text-gray-900 mb-2 text-sm">Terms & Conditions:</div>
-                    <div className="text-xs text-gray-600 whitespace-pre-wrap leading-relaxed">{invoiceFormData.terms_conditions}</div>
+                    <div className="text-xs text-gray-600 whitespace-pre-wrap leading-relaxed">{effectivePreviewTerms}</div>
                   </div>
                 )
               )}
-              {!hasBanking && !invoiceFormData.terms_conditions && null}
+              {!hasBanking && !effectivePreviewTerms && null}
             </div>
           );
         })()}

@@ -38,6 +38,12 @@ import { CurrencyDisplay } from '../ui/CurrencyDisplay';
 import { CreateQuote } from './CreateQuote';
 import { getTaxLabel, getTaxRegistrationLabel, getDefaultTaxRate, getClassificationCodeLabel, getCompanyTaxFields } from '../../utils/taxUtils';
 import { getPrimaryCustomerId, getEntityPrefix } from '../../utils/customerCodeUtils';
+import {
+  isCompanyIrish,
+  getEffectiveInvoiceTerms,
+  DEFAULT_IRISH_INVOICE_TERMS,
+  DEFAULT_INDIAN_INVOICE_TERMS
+} from '../../data/invoiceTermsTemplates';
 import type { 
   Quote, 
   QuoteFilters, 
@@ -217,17 +223,23 @@ const QuoteManagement: React.FC<QuoteManagementProps> = ({ onBackToDashboard }) 
     
     let defaultTermsContent = '';
     let defaultTemplateId = '';
+    const isIrish = isCompanyIrish(selectedCompany);
     try {
-      const templates = await invoiceService.getTermsTemplates();
+      const templates = await invoiceService.getTermsTemplates(selectedCompany?.id, isIrish);
       setTermsTemplates(templates);
       
-      const generalTemplate = templates.find(t => t.category === 'general' && t.is_default);
+      const generalTemplate = templates.find(t => t.category === 'general' && t.is_default) ||
+                              templates.find(t => t.is_default) ||
+                              templates[0];
       if (generalTemplate) {
         defaultTermsContent = generalTemplate.content;
         defaultTemplateId = generalTemplate.id;
+      } else {
+        defaultTermsContent = isIrish ? DEFAULT_IRISH_INVOICE_TERMS : DEFAULT_INDIAN_INVOICE_TERMS;
       }
     } catch (error) {
       console.error('Failed to load terms templates:', error);
+      defaultTermsContent = isIrish ? DEFAULT_IRISH_INVOICE_TERMS : DEFAULT_INDIAN_INVOICE_TERMS;
     }
     
     const today = new Date().toISOString().split('T')[0];
@@ -992,7 +1004,7 @@ const QuoteManagement: React.FC<QuoteManagementProps> = ({ onBackToDashboard }) 
       expiry_date: expiry,
       contract_value: quote.total_amount || 0,
       currency_code: quote.currency_code || company?.country?.currency_code || (isIrish ? 'EUR' : 'INR'),
-      payment_terms: quote.terms_conditions || '',
+      payment_terms: getEffectiveInvoiceTerms(quote.terms_conditions, isIrish),
       notes: quote.notes || '',
       entity_prefix: getEntityPrefix(company || selectedCompany),
       sections: [
@@ -1006,7 +1018,7 @@ const QuoteManagement: React.FC<QuoteManagementProps> = ({ onBackToDashboard }) 
         {
           section_number: 2,
           section_title: 'Fees & Payment Terms',
-          section_content: `Total Contract Value: ${quote.currency_code || (isIrish ? 'EUR' : 'INR')} ${quote.total_amount || 0}\n\nTerms & Conditions:\n${quote.terms_conditions || 'As per quotation ' + quote.quote_number}`,
+          section_content: `Total Contract Value: ${quote.currency_code || (isIrish ? 'EUR' : 'INR')} ${quote.total_amount || 0}\n\nTerms & Conditions:\n${getEffectiveInvoiceTerms(quote.terms_conditions, isIrish) || 'As per quotation ' + quote.quote_number}`,
           is_required: true,
           page_break_before: false
         }

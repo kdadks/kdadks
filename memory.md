@@ -1,6 +1,6 @@
 # Project Memory — KDADKS Website
 
-> Auto-updated by AI agent after every implementation. Last updated: 2026-11-22 (Removed phone number +91-7982303199 across all project files including meta tags, SEO utilities, marketing components, policy pages, support channels, and email templates.)
+> Auto-updated by AI agent after every implementation. Last updated: 2026-11-23 (Aligned Ireland legal entity invoice terms and conditions with Irish and EU commercial law, replacing copied Indian terms in templates, services, PDF generation, and preview.)
 
 A comprehensive knowledge base for the KDADKS website codebase. This file serves as a single source of truth for project architecture, conventions, patterns, menu structures, and key implementation details.
 
@@ -652,6 +652,27 @@ Invoice numbers are generated strictly per legal entity to ensure sequence indep
 - **Configuration UI (`src/components/admin/InvoiceSettings.tsx`):**
   - Displays `INV/IRL/YYYY/MM/XXXX` option in Number Format selector.
   - Automatically pre-populates Ireland defaults (prefix `INV/IRL`, calendar year, 23% VAT, GST disabled) when configuring settings for an Irish company.
+
+### Entity-Specific Terms & Conditions (Irish Law vs Indian Law)
+
+- **Problem Solved:** Irish entity invoices previously inherited Indian entity terms and conditions (referencing Indian jurisdiction, Lucknow UP courts, Indian GST, payments in INR, and "KDADKS Service Private Limited").
+- **Irish Legal Entity:** **Kdadks Incorporation Limited** (Ireland).
+- **Irish Legal Compliance (`src/data/invoiceTermsTemplates.ts`):**
+  - **Governing Law & Jurisdiction:** Strictly governed by the laws of Ireland, subject to the exclusive jurisdiction of the Courts of Ireland in Dublin.
+  - **Late Payments:** European Communities (Late Payment in Commercial Transactions) Regulations 2012 (S.I. No. 580/2012) incorporating Directive 2011/7/EU (ECB reference rate + 8% margin).
+  - **VAT Compliance:** Value-Added Tax Consolidation Act 2010; Article 196 EU VAT Directive 2006/112/EC reverse charge mechanism for intra-EU B2B transactions.
+  - **Currency & Settlement:** Euro (EUR €) electronic funds transfer (SEPA / IBAN / BIC) to Irish bank account.
+  - **Scope Isolation:** Focused strictly on commercial invoicing terms (clauses 1–5: Governing Law & Dublin Courts, 30-day payment, S.I. 580/2012 late payment interest, EUR SEPA remittance, Irish VAT / reverse charge); contract-level clauses (Title/Ownership, GDPR, CRO registration) are managed under Master Services Agreements / Contracts.
+- **Service Layer (`src/services/invoiceService.ts`):**
+  - `getTermsTemplates(companySettingsId, isIrishOverride)`: Dynamically merges built-in entity-specific terms with DB templates, returning Irish terms templates for IRL companies and Indian terms for IND companies.
+  - `createInvoice`, `updateInvoice`, and `createInvoiceFromQuote`: Enforce `getEffectiveInvoiceTerms(terms, isIrish)` to automatically sanitize and prevent Indian terms from persisting on Irish invoices.
+- **UI & PDF Generation (`InvoiceManagement.tsx`, `CreateInvoice.tsx`, `EditInvoice.tsx`, `InvoiceGenerator.tsx`):**
+  - Invoice creation initializes with Irish default terms when the selected company or customer is Irish.
+  - Template dropdown displays entity-specific General, Payment, and Service terms.
+  - PDF generation (`downloadPdf` and `emailPdf`) and live HTML preview dynamically enforce Irish law terms for all Irish entity invoices (`/IRL/`, EUR currency, or Ireland company).
+- **Database Migration (`database/migrations/047_irish_entity_terms_templates.sql`):**
+  - Seeds Irish General, Payment, and Service templates in `terms_templates`.
+  - Automatically updates any existing Irish entity invoices where Indian jurisdiction terms had been copied.
 
 ### Currency Handling
 

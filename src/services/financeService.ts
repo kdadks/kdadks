@@ -1541,8 +1541,8 @@ export const financeService = {
 
     const defaultComp: CompanySettings = companySettings || {
       id: companySettingsId || '',
-      company_name: 'KDADKS IRELAND LIMITED',
-      legal_name: 'KDADKS IRELAND LIMITED',
+      company_name: 'Kdadks Incorporation Limited',
+      legal_name: 'Kdadks Incorporation Limited',
       address_line1: 'The Digital Hub, Rainsford Street',
       city: 'Dublin 8',
       state: 'Dublin',

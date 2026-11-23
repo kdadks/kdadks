@@ -853,7 +853,7 @@ export const CreateInvoice: React.FC<CreateInvoiceProps> = ({
                       className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
                     >
                       {termsTemplates
-                        .filter(template => template.category === 'general' || template.category === 'payment')
+                        .filter(template => template.category === 'general' || template.category === 'payment' || template.category === 'service')
                         .map(template => (
                           <option key={template.id} value={template.id}>
                             {template.name}

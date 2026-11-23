@@ -3,6 +3,17 @@ import { simpleAuth } from '../utils/simpleAuth';
 import { exchangeRateService } from './exchangeRateService';
 import { subscriptionService } from './subscriptionService';
 import { quoteService } from './quoteService';
+import {
+  DEFAULT_IRISH_INVOICE_TERMS,
+  DEFAULT_INDIAN_INVOICE_TERMS,
+  IRISH_INVOICE_TERMS_TEMPLATES,
+  INDIAN_INVOICE_TERMS_TEMPLATES,
+  isCompanyIrish,
+  isInvoiceIrish,
+  isIndianTermsContent,
+  getEffectiveInvoiceTerms,
+  getEntityTermsTemplates
+} from '../data/invoiceTermsTemplates';
 import type {
   Country,
   CompanySettings,
@@ -388,16 +399,66 @@ class InvoiceService {
   }
 
   // Terms Templates
-  async getTermsTemplates(): Promise<TermsTemplate[]> {
-    const { data, error } = await supabase
-      .from('terms_templates')
-      .select('*')
-      .eq('is_active', true)
-      .order('is_default', { ascending: false })
-      .order('name');
-    
-    if (error) throw error;
-    return data || [];
+  async getTermsTemplates(companySettingsId?: string, isIrishOverride?: boolean): Promise<TermsTemplate[]> {
+    let isIrish = isIrishOverride;
+    if (isIrish === undefined && companySettingsId) {
+      try {
+        const entity = await this.resolveCompanyEntity(companySettingsId);
+        isIrish = entity.isIrish;
+      } catch (e) {
+        console.warn('Could not resolve company entity for terms:', e);
+      }
+    }
+    const targetIsIrish = Boolean(isIrish);
+    const builtInTemplates = getEntityTermsTemplates(targetIsIrish);
+
+    try {
+      const { data, error } = await supabase
+        .from('terms_templates')
+        .select('*')
+        .eq('is_active', true)
+        .order('is_default', { ascending: false })
+        .order('name');
+      
+      if (error || !data || data.length === 0) {
+        return builtInTemplates;
+      }
+
+      // Filter templates matching current entity jurisdiction
+      const filteredDb = data.filter((t: any) => {
+        if (targetIsIrish) {
+          if (isIndianTermsContent(t.content) || t.entity_law === 'IND') return false;
+          return true;
+        } else {
+          if (t.entity_law === 'IRL') return false;
+          return true;
+        }
+      });
+
+      // Merge: builtIn first, then database overrides
+      const map = new Map<string, TermsTemplate>();
+      for (const t of builtInTemplates) {
+        map.set(t.name.toLowerCase(), t);
+      }
+      for (const t of filteredDb) {
+        map.set(t.name.toLowerCase(), {
+          ...t,
+          entity_law: targetIsIrish ? 'IRL' : 'IND',
+          is_default: targetIsIrish ? (t.name.includes('Irish') && t.category === 'general') : t.is_default
+        });
+      }
+
+      const merged = Array.from(map.values());
+      // Ensure one default exists for the current entity
+      if (!merged.some(t => t.is_default)) {
+        const firstGeneral = merged.find(t => t.category === 'general') || merged[0];
+        if (firstGeneral) firstGeneral.is_default = true;
+      }
+      return merged;
+    } catch (err) {
+      console.warn('Failed to fetch terms_templates from DB, using entity defaults:', err);
+      return builtInTemplates;
+    }
   }
 
   async createTermsTemplate(template: Omit<TermsTemplate, 'id' | 'created_at' | 'updated_at'>): Promise<TermsTemplate> {
@@ -1266,6 +1327,10 @@ class InvoiceService {
       createdBy: currentUser.id
     });
 
+    // Resolve effective terms matching entity law jurisdiction
+    const isIrish = isInvoiceIrish({ invoice_number: finalInvoiceNumber, currency_code: currencyCode }, companySettings);
+    const resolvedTerms = getEffectiveInvoiceTerms(invoiceData.terms_conditions, isIrish);
+
     // Create invoice with multi-currency support
     const { data: invoice, error: invoiceError } = await supabase
       .from('invoices')
@@ -1307,7 +1372,7 @@ class InvoiceService {
         subscription_id: invoiceData.subscription_id || null,
         // Other fields
         notes: invoiceData.notes,
-        terms_conditions: invoiceData.terms_conditions,
+        terms_conditions: resolvedTerms,
         // International banking details (for non-INR invoices)
         intl_account_name: invoiceData.intl_account_name || null,
         intl_account_number: invoiceData.intl_account_number || null,
@@ -1430,6 +1495,22 @@ class InvoiceService {
     console.log('🔧 updateInvoice started:', { id, invoiceData });
     
     try {
+      // Resolve effective terms matching entity law jurisdiction
+      let termsToSave = invoiceData.terms_conditions;
+      if (termsToSave !== undefined) {
+        try {
+          const { data: existingInv } = await supabase
+            .from('invoices')
+            .select('id, invoice_number, currency_code, company_settings_id, company_settings(*)')
+            .eq('id', id)
+            .maybeSingle();
+          const isIrish = isInvoiceIrish(existingInv, existingInv?.company_settings);
+          termsToSave = getEffectiveInvoiceTerms(termsToSave, isIrish);
+        } catch (e) {
+          console.warn('Could not check entity for invoice update terms:', e);
+        }
+      }
+
       // First update the basic invoice fields
       const { data: invoice, error: invoiceError } = await supabase
         .from('invoices')
@@ -1448,7 +1529,7 @@ class InvoiceService {
           discount_value: invoiceData.discount_value || 0,
           // Additional info
           notes: invoiceData.notes,
-          terms_conditions: invoiceData.terms_conditions,
+          terms_conditions: termsToSave,
           // International banking details (for non-INR invoices)
           intl_account_name: invoiceData.intl_account_name || null,
           intl_account_number: invoiceData.intl_account_number || null,
@@ -2502,6 +2583,8 @@ class InvoiceService {
 
     const invoiceSettings = await this.getInvoiceSettings(quote.company_settings_id);
     const dueDays = invoiceSettings?.due_days || 30;
+    const { isIrish } = await this.resolveCompanyEntity(quote.company_settings_id);
+    const resolvedQuoteTerms = getEffectiveInvoiceTerms(quote.terms_conditions, isIrish);
 
     const invoices: { invoiceId: string; invoiceNumber: string }[] = [];
 
@@ -2528,7 +2611,7 @@ class InvoiceService {
         quote_reference: quote.quote_number,
         // Additional info
         notes: quote.notes || `Generated from Quote: ${quote.quote_number}`,
-        terms_conditions: quote.terms_conditions || '',
+        terms_conditions: resolvedQuoteTerms,
         items: quote.quote_items.map(item => ({
           product_id: item.product_id,
           item_name: item.item_name,
@@ -2589,7 +2672,7 @@ class InvoiceService {
           quote_reference: `${quote.quote_number} (Split ${i + 1}/${splitOptions.length})`,
           // Additional info
           notes: quote.notes || `Generated from Quote: ${quote.quote_number} - Part ${i + 1} of ${splitOptions.length}`,
-          terms_conditions: quote.terms_conditions || '',
+          terms_conditions: resolvedQuoteTerms,
           items: selectedItems.map(item => ({
             product_id: item.product_id,
             item_name: item.item_name,
