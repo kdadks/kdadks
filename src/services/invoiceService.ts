@@ -1126,7 +1126,7 @@ class InvoiceService {
           customer_id: sub.customer_id,
           invoice_date: sub.next_billing_date || new Date().toISOString().split('T')[0],
           due_date: new Date(
-            new Date(sub.next_billing_date || new Date().toISOString().split('T')[0]).getTime() + 15 * 86400000
+            new Date(sub.next_billing_date || new Date().toISOString().split('T')[0]).getTime() + 10 * 86400000
           ).toISOString().split('T')[0],
           notes: `Auto-generated from subscription #${sub.id}`,
           terms_conditions: sub.notes || '',

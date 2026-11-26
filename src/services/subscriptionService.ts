@@ -53,7 +53,7 @@ class SubscriptionService {
     return data;
   }
 
-  async updatePlan(id: string, plan: Partial<CreateSubscriptionPlanData>): Promise<SubscriptionPlan> {
+  async updatePlan(id: string, plan: Partial<CreateSubscriptionPlanData & { is_active?: boolean }>): Promise<SubscriptionPlan> {
     const { data, error } = await supabase
       .from('subscription_plans')
       .update({ ...plan, updated_at: new Date().toISOString() })
@@ -61,15 +61,33 @@ class SubscriptionService {
       .select('*')
       .single();
     if (error) throw error;
+
+    // If plan is deactivated, also deactivate linked active or paused subscriptions
+    if (plan.is_active === false) {
+      await supabase
+        .from('customer_subscriptions')
+        .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+        .eq('plan_id', id)
+        .in('status', ['active', 'paused']);
+    }
+
     return data;
   }
 
   async deactivatePlan(id: string): Promise<void> {
-    const { error } = await supabase
+    const { error: planError } = await supabase
       .from('subscription_plans')
       .update({ is_active: false, updated_at: new Date().toISOString() })
       .eq('id', id);
-    if (error) throw error;
+    if (planError) throw planError;
+
+    // Deactivate all active or paused subscriptions linked to this plan
+    const { error: subError } = await supabase
+      .from('customer_subscriptions')
+      .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+      .eq('plan_id', id)
+      .in('status', ['active', 'paused']);
+    if (subError) throw subError;
   }
 
   // ── ID Generation & Deduplication ──────────────────────────────────────────
@@ -207,6 +225,31 @@ class SubscriptionService {
     if (error) throw error;
     let results: CustomerSubscription[] = data || [];
 
+    // Auto-sync: If any subscription is active or paused but its linked plan is deactivated,
+    // automatically deactivate (cancel) the subscription so subscriptions reflect their plan's deactivated state.
+    const subsWithInactivePlan = results.filter(
+      s => (s.status === 'active' || s.status === 'paused') && s.plan && s.plan.is_active === false
+    );
+    if (subsWithInactivePlan.length > 0) {
+      const idsToCancel = subsWithInactivePlan.map(s => s.id);
+      try {
+        await supabase
+          .from('customer_subscriptions')
+          .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+          .in('id', idsToCancel);
+
+        subsWithInactivePlan.forEach(s => {
+          s.status = 'cancelled';
+        });
+
+        if (filters?.status === 'active') {
+          results = results.filter(s => s.status === 'active');
+        }
+      } catch (err) {
+        console.warn('Could not auto-sync cancelled status for subscriptions with inactive plans:', err);
+      }
+    }
+
     // Filter by company_settings_id via subscription or customer relation if entity filter is provided
     if (filters?.company_settings_id) {
       results = results.filter(sub => 
@@ -242,6 +285,10 @@ class SubscriptionService {
     if (!plan) throw new Error('Plan not found');
 
     const targetStatus = sub.status || 'active';
+
+    if (!plan.is_active && targetStatus === 'active') {
+      throw new Error('Cannot create an active subscription for a deactivated plan');
+    }
 
     // Deduplication check for active, paused, or draft subscriptions
     if (targetStatus === 'active' || targetStatus === 'draft' || targetStatus === 'paused') {
@@ -333,6 +380,9 @@ class SubscriptionService {
 
     const plan = sub.plan || (await this.getPlanById(sub.plan_id));
     if (!plan) throw new Error('Subscription plan not found');
+    if (!plan.is_active) {
+      throw new Error('Cannot activate subscription because its linked plan is deactivated');
+    }
 
     const today = new Date().toISOString().split('T')[0];
     const startDate = sub.start_date < today ? today : sub.start_date;
@@ -491,20 +541,15 @@ class SubscriptionService {
 
     const plan = subscription.plan;
 
-    // Determine the invoice date. The Invoice Management UI rejects any
-    // invoice_date later than today ("Invoice date cannot be in the
-    // future"), so if this subscription's next_billing_date is still
-    // upcoming (e.g. generating an invoice ahead of schedule), issue the
-    // invoice today instead — otherwise admins could never save/finalize
-    // the resulting draft invoice. The subscription's actual billing cycle
-    // (next_billing_date) is preserved separately below.
-    const today = new Date().toISOString().split('T')[0];
-    const scheduledBillingDate = subscription.next_billing_date || today;
-    const invoiceDate = scheduledBillingDate <= today ? scheduledBillingDate : today;
+    // Invoice date should be system date (today) which user can modify if desired in invoice functionality.
+    const now = new Date();
+    const invoiceDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
-    // Calculate due date (15 days from invoice date)
-    const dueDate = new Date(invoiceDate);
-    dueDate.setDate(dueDate.getDate() + 15);
+    // Invoice due date should be Invoice date + 10 days (user can modify post draft in invoice functionality).
+    const due = new Date(now.getTime() + 10 * 24 * 60 * 60 * 1000);
+    const dueDate = `${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, '0')}-${String(due.getDate()).padStart(2, '0')}`;
+
+    const scheduledBillingDate = subscription.next_billing_date || invoiceDate;
 
     // Build line item from subscription plan
     const itemName = `${plan.name} - ${plan.billing_interval === 'monthly' ? 'Monthly' : 'Annual'} Subscription`;
@@ -513,7 +558,7 @@ class SubscriptionService {
     const invoiceData = {
       customer_id: subscription.customer_id,
       invoice_date: invoiceDate,
-      due_date: dueDate.toISOString().split('T')[0],
+      due_date: dueDate,
       notes: `Auto-generated from subscription ${subscription.subscription_number || subscription.id}`,
       terms_conditions: subscription.notes || '',
       subscription_id: subscription.id,

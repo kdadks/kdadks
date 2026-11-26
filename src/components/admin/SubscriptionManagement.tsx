@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Plus,
@@ -88,7 +89,7 @@ interface EditSubForm {
   next_billing_date: string;
 }
 
-// ── Fixed-position portal dropdown (escapes overflow-hidden) ─────────────────
+// ── Fixed-position portal dropdown (escapes overflow-hidden and sticky stacking contexts) ────
 interface DropdownPos { top: number; right: number }
 
 const ActionMenu: React.FC<{
@@ -103,22 +104,49 @@ const ActionMenu: React.FC<{
   const btnRef = useRef<HTMLButtonElement>(null);
   const [pos, setPos] = useState<DropdownPos>({ top: 0, right: 0 });
 
-  const openMenu = () => {
+  const updatePosition = useCallback(() => {
     if (btnRef.current) {
       const rect = btnRef.current.getBoundingClientRect();
       const calculatedRight = window.innerWidth - rect.right;
       const safeRight = Math.max(16, Math.min(calculatedRight, window.innerWidth - 200));
+      const menuHeight = 220;
+      const openUpwards = rect.bottom + menuHeight > window.innerHeight && rect.top > menuHeight;
+      const top = openUpwards ? Math.max(8, rect.top - menuHeight - 4) : rect.bottom + 4;
       setPos({
-        top: rect.bottom + 4,
+        top,
         right: safeRight,
       });
     }
+  }, []);
+
+  const openMenu = () => {
+    updatePosition();
     setOpen(true);
   };
 
-  const allOptions: { label: string; status: CustomerSubscription['status'] }[] = [
-    { label: 'Set Active',   status: 'active' },
-    { label: 'Save as Draft',status: 'draft' },
+  useEffect(() => {
+    if (!open) return;
+    const handleScrollOrResize = () => {
+      setOpen(false);
+    };
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
+    return () => {
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
+    };
+  }, [open]);
+
+  const isPlanInactive = Boolean(sub.plan && !sub.plan.is_active);
+
+  const allOptions: { label: string; status: CustomerSubscription['status']; disabled?: boolean; tooltip?: string }[] = [
+    {
+      label: 'Set Active',
+      status: 'active',
+      disabled: isPlanInactive,
+      tooltip: isPlanInactive ? 'Cannot activate: linked subscription plan is deactivated' : undefined,
+    },
+    { label: 'Save as Draft', status: 'draft' },
     { label: 'Pause',        status: 'paused' },
     { label: 'Cancel',       status: 'cancelled' },
     { label: 'Mark Expired', status: 'expired' },
@@ -135,56 +163,68 @@ const ActionMenu: React.FC<{
         Actions <ChevronDown className="w-3 h-3" />
       </button>
 
-      {open && (
-        <>
-          {/* backdrop */}
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          {/* menu — fixed so it escapes overflow-hidden on the table wrapper */}
-          <div
-            style={{ position: 'fixed', top: pos.top, right: pos.right, zIndex: 50 }}
-            className="w-48 bg-white rounded-lg shadow-xl border border-gray-200 py-1"
-          >
-            <button
-              onClick={() => { setOpen(false); onEdit(sub); }}
-              className="w-full text-left flex items-center gap-2 px-3 py-1.5 text-sm text-blue-600 hover:bg-blue-50"
+      {open &&
+        createPortal(
+          <>
+            {/* backdrop */}
+            <div className="fixed inset-0 z-[9998]" onClick={() => setOpen(false)} />
+            {/* menu — rendered via portal to document.body so it escapes table stacking contexts and sticky cells */}
+            <div
+              style={{ position: 'fixed', top: pos.top, right: pos.right, zIndex: 9999 }}
+              className="w-48 bg-white rounded-lg shadow-xl border border-gray-200 py-1"
             >
-              <Edit className="w-3.5 h-3.5" /> Edit
-            </button>
-            <button
-              onClick={() => { setOpen(false); onClone(sub); }}
-              className="w-full text-left flex items-center gap-2 px-3 py-1.5 text-sm text-indigo-600 hover:bg-indigo-50"
-            >
-              <Copy className="w-3.5 h-3.5" /> Clone as Draft
-            </button>
-            {sub.status === 'active' && (
               <button
-                onClick={() => { setOpen(false); onGenerateInvoice(sub); }}
-                className="w-full text-left flex items-center gap-2 px-3 py-1.5 text-sm text-green-600 hover:bg-green-50"
+                onClick={() => { setOpen(false); onEdit(sub); }}
+                className="w-full text-left flex items-center gap-2 px-3 py-1.5 text-sm text-blue-600 hover:bg-blue-50"
               >
-                <FileText className="w-3.5 h-3.5" /> Generate Draft Invoice
+                <Edit className="w-3.5 h-3.5" /> Edit
               </button>
-            )}
-            {sub.status === 'draft' && (
               <button
-                onClick={() => { setOpen(false); onDeleteDraft(sub); }}
-                className="w-full text-left flex items-center gap-2 px-3 py-1.5 text-sm text-red-600 hover:bg-red-50"
+                onClick={() => { setOpen(false); onClone(sub); }}
+                className="w-full text-left flex items-center gap-2 px-3 py-1.5 text-sm text-indigo-600 hover:bg-indigo-50"
               >
-                <Trash2 className="w-3.5 h-3.5" /> Delete Draft
+                <Copy className="w-3.5 h-3.5" /> Clone as Draft
               </button>
-            )}
-            <div className="border-t border-gray-100 my-1" />
-            {statusOptions.map(o => (
-              <button
-                key={o.status}
-                onClick={() => { setOpen(false); onStatusChange(sub, o.status); }}
-                className="w-full text-left px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
+              {sub.status === 'active' && (
+                <button
+                  onClick={() => { setOpen(false); onGenerateInvoice(sub); }}
+                  className="w-full text-left flex items-center gap-2 px-3 py-1.5 text-sm text-green-600 hover:bg-green-50"
+                >
+                  <FileText className="w-3.5 h-3.5" /> Generate Draft Invoice
+                </button>
+              )}
+              {sub.status === 'draft' && (
+                <button
+                  onClick={() => { setOpen(false); onDeleteDraft(sub); }}
+                  className="w-full text-left flex items-center gap-2 px-3 py-1.5 text-sm text-red-600 hover:bg-red-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Delete Draft
+                </button>
+              )}
+              <div className="border-t border-gray-100 my-1" />
+              {statusOptions.map(o => (
+                <button
+                  key={o.status}
+                  disabled={o.disabled}
+                  title={o.tooltip}
+                  onClick={() => {
+                    if (o.disabled) return;
+                    setOpen(false);
+                    onStatusChange(sub, o.status);
+                  }}
+                  className={`w-full text-left px-3 py-1.5 text-sm ${
+                    o.disabled
+                      ? 'text-gray-400 cursor-not-allowed bg-gray-50'
+                      : 'text-gray-700 hover:bg-gray-50'
+                  }`}
+                >
+                  {o.label} {o.disabled ? '(Plan Inactive)' : ''}
+                </button>
+              ))}
+            </div>
+          </>,
+          document.body,
+        )}
     </div>
   );
 };
@@ -380,16 +420,16 @@ const SubscriptionManagement: React.FC<SubscriptionManagementProps> = () => {
   const deactivatePlan = async (plan: SubscriptionPlan) => {
     const confirmed = await confirm({
       title: 'Deactivate Plan',
-      message: `Deactivate "${plan.name}"? Existing subscriptions are not affected.`,
+      message: `Deactivate "${plan.name}"? All linked active subscriptions will also be deactivated.`,
       confirmText: 'Deactivate',
       cancelText: 'Cancel',
       type: 'warning',
     });
     if (!confirmed) return;
-    startAction('Deactivating plan…');
+    startAction('Deactivating plan and linked subscriptions…');
     try {
       await subscriptionService.deactivatePlan(plan.id);
-      showSuccess('Plan deactivated');
+      showSuccess('Plan and linked subscriptions deactivated');
       loadData();
     } catch { showError('Failed to deactivate plan'); }
     finally { endAction(); }

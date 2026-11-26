@@ -1,6 +1,6 @@
 # Project Memory — KDADKS Website
 
-> Auto-updated by AI agent after every implementation. Last updated: 2026-11-23 (Aligned Ireland legal entity invoice terms and conditions with Irish and EU commercial law, replacing copied Indian terms in templates, services, PDF generation, and preview.)
+> Auto-updated by AI agent after every implementation. Last updated: 2026-11-26 (Resolved Subscription Action dropdown clipping via React portal, cascaded subscription plan deactivation to linked customer subscriptions with auto-sync, and aligned manual draft invoice generation to system date and +10 days due date.)
 
 A comprehensive knowledge base for the KDADKS website codebase. This file serves as a single source of truth for project architecture, conventions, patterns, menu structures, and key implementation details.
 
@@ -837,11 +837,21 @@ Implementation: `Router.tsx` registers all 3 paths to `<SimpleAdminDashboard />`
   - **Entity-Aware Record Payment Currency**: The "Record Payment" dialog (`getMarkAsPaidEntityInfo()` in `InvoiceManagement.tsx`) determines the *entity's own settlement currency* (INR for India, EUR for Ireland — via `isIndianCompany()` + `company.country.currency_code`) rather than hardcoding INR. When the invoice's billed currency differs from the entity's settlement currency, the field label switches to `{ENTITY_CURRENCY} Amount Received ({symbol})` (e.g. `EUR Amount Received (€)` for an Ireland-entity invoice billed in USD) and `paid_currency`/`original_currency_code` are stored as that entity currency — never forced to `'INR'` for non-Indian entities.
   - **Invoice Dashboard Entity Scoping**: `renderDashboard()` in `InvoiceManagement.tsx` calls `invoiceService.getInvoiceStats(selectedCompany?.id)` (previously omitted the entity id, causing tiles to aggregate across all entities). Dashboard tiles (Total Invoices, Total Revenue, Pending Amount, This Month) format amounts via `entityCurrencyCode = selectedCompany?.country?.currency_code || 'INR'` and render the matching icon badge symbol (`€` for Ireland, `₹` for India) instead of a hardcoded `₹`.
 
-### Subscription-to-Invoice Generation — Future Invoice Date Fix
+### Subscription Management — Action Menu Portal, Plan Deactivation Cascade & Draft Invoice Dates
 
-**Bug:** `subscriptionService.generateDraftInvoice(subscriptionId)` (invoked by the per-row "Generate Draft Invoice" action in `SubscriptionManagement.tsx`) always set `invoice_date = subscription.next_billing_date`, even when that date was still upcoming (e.g. generating an invoice ahead of schedule, or right after creating/activating a subscription whose first `next_billing_date` is a month/year out). Because the generated invoice is a `draft`, opening it in `InvoiceManagement.tsx` and clicking Save re-runs `handleSaveInvoice`'s client-side rule *"Invoice date cannot be in the future"*, which blocked admins from ever finalizing/updating that draft invoice.
-
-**Fix (`src/services/subscriptionService.ts` → `generateDraftInvoice`):** Cap the invoice's issue date at `min(next_billing_date, today)` — i.e. `invoiceDate = scheduledBillingDate <= today ? scheduledBillingDate : today`. The subscription's `next_billing_date` advancement (`newNextBillingDate`) still derives from the **original** `scheduledBillingDate` (not the capped invoice date), so the true billing cadence/cycle is unaffected — only the invoice's issued date is prevented from landing in the future. The bulk generator (`invoiceService.generateDraftInvoicesFromSubscriptions`) already only processes subscriptions via `subscriptionService.getDueSubscriptions()` (`next_billing_date <= today`), so it was not affected and needed no change.
+- **Action Menu Dropdown Portal Fix (`src/components/admin/SubscriptionManagement.tsx`):**
+  - **Issue:** Under `/admin/subscriptions/subscriptions`, the Action dropdown menu rendered inside table cells with `position: sticky; z-index: 10`. Because each subsequent table row creates its own stacking context and is later in DOM order, subsequent row action buttons and cells rendered on top of earlier rows' dropdown menus.
+  - **Resolution:** Refactored `ActionMenu` to render via React's `createPortal(..., document.body)` with `z-[9999]`. Calculated viewport bounding rects safely, added flipping upwards when near bottom of viewport, and added automatic close on window scroll/resize.
+- **Subscription Plan Deactivation Cascade & Auto-Sync (`src/services/subscriptionService.ts` & `SubscriptionManagement.tsx`):**
+  - **Deactivation Cascade:** When a plan is deactivated via `subscriptionService.deactivatePlan(id)` or `updatePlan(id, { is_active: false })`, all linked subscriptions in `active` or `paused` status are automatically transitioned to `status = 'cancelled'`.
+  - **Auto-Sync on Load:** `subscriptionService.getSubscriptions()` inspects loaded subscriptions; if any subscription is active or paused but its linked plan is inactive (e.g. legacy records such as `SUB/IND/2026/05/004`), it updates Supabase in the background setting `status = 'cancelled'` and updates the local state so the UI immediately reflects the cancelled status.
+  - **Activation & Creation Guards:** `activateSubscription()` and `createSubscription()` reject attempts to activate or create active subscriptions against deactivated plans. In `ActionMenu`, the "Set Active" option is disabled with a clear tooltip if the linked plan is deactivated.
+- **Manual Draft Invoice Generation Dates (`src/services/subscriptionService.ts` → `generateDraftInvoice`):**
+  - When manually generating a draft invoice for an individual subscription from Subscriptions:
+    - `invoice_date` is set to the **system date** (current local date, YYYY-MM-DD), which admins can modify if desired in the invoice functionality.
+    - `due_date` is set to **`invoice_date + 10 days`** (YYYY-MM-DD), which admins can also modify post-draft.
+    - Next billing cycle date calculation preserves the regular subscription cadence.
+    - `invoiceService.generateDraftInvoicesFromSubscriptions()` is also aligned to 10 days due date.
 
 ### Lead/Opportunity Activity Tracking
 
