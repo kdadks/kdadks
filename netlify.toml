@@ -13,7 +13,7 @@
 
 [build.environment]
   # Node version for the build
-  NODE_VERSION = "18"
+  NODE_VERSION = "22"
   
   # npm version
   NPM_VERSION = "9"

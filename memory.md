@@ -1,6 +1,6 @@
 # Project Memory — KDADKS Website
 
-> Auto-updated by AI agent after every implementation. Last updated: 2026-11-26 (Resolved Subscription Action dropdown clipping via React portal, cascaded subscription plan deactivation to linked customer subscriptions with auto-sync, and aligned manual draft invoice generation to system date and +10 days due date.)
+> Auto-updated by AI agent after every implementation. Last updated: 2026-11-30 (Connected the Admin Contracts list to DocuSeal signing with owner-first/customer-second sequencing, tenant-scoped API access, verified invitation delivery, completion-state synchronization, and private signed-PDF retention.)
 
 A comprehensive knowledge base for the KDADKS website codebase. This file serves as a single source of truth for project architecture, conventions, patterns, menu structures, and key implementation details.
 
@@ -1496,3 +1496,20 @@ Under `/admin/finance`, statutory tax reporting is implemented as an entity-adap
 ---
 
 *This file is maintained by the Kilo agent. When implementing new features or modifying existing code, update this file to reflect changes to architecture, patterns, or file structure.*
+
+### 6. Independent eSign API (`services/esign-api/`)
+- The standalone Node.js/Express service uses DocuSeal's submissions API; the runtime no longer calls CSC or DSS. The Admin frontend calls only the eSign API with a short-lived JWT issued by Netlify; neither browser code nor normal Admin flows call DocuSeal or Supabase Storage directly.
+- Internal API requests require short-lived trusted-backend JWTs with configured issuer/audience, actor UUID, and tenant UUID. PostgreSQL transactions set tenant context and rely on forced RLS.
+- Original PDFs are validated, SHA-256 hashed, and stored in a private Supabase Storage bucket. The API submits the PDF and signers to DocuSeal, polls submission status, and stores the completed PDF privately before allowing download.
+- Admin → Contracts offers a signature action that generates a separate tagged PDF, uploads it with the contract UUID as `external_reference`, and retains normal PDF generation unchanged. Party A (owner) signs first; the customer (Party B) becomes eligible after owner completion. The Admin can refresh status and send the eligible signer link.
+- On completed status, the API stores the signed PDF and hash in the private eSign storage/database; the Admin flow also marks both parties signed and the existing contract active.
+- DocuSeal API requests use `X-Auth-Token`. `POST /documents/:id/send` disables DocuSeal invitation emails and returns eligible signer URLs to the trusted backend; sequential workflows expose only signers DocuSeal has made eligible. These capability URLs are never stored in the audit log. Netlify verifies the exact signer/link against eSign status before sending email.
+- PDF signatures use DocuSeal text tags whose roles match each signer role, e.g. `{{Signature;role=Signer1;type=signature}}`. Roles default to `Signer1`, `Signer2`, etc. Sequential and parallel signing map to DocuSeal's `preserved` and `random` order settings.
+- Ambiguous create-submission errors mark the local request `UNKNOWN` to prevent automatic duplicate submissions. Status refresh is polling-based; no DocuSeal webhook is implemented.
+- DocuSeal completion is not an independent cryptographic/legal assessment by this service and must not be presented as proof of AES/QES or compliance in India and the EU.
+- `DOCUSEAL_API_BASE_URL` defaults to `https://api.docuseal.com`; `DOCUSEAL_API_KEY` is server-only and may be omitted to run without signing. The existing `SUPABASE_SERVICE_ROLE_KEY` environment variable accepts a server-side Supabase Secret key; publishable keys are insufficient for private server storage.
+- Migrations are append-only. `002_csc_remote_signing.sql` remains historical migration history; `003_docuseal_submissions.sql` adds the in-flight/unknown submission states and unique provider reference.
+- Service tests run with `npm test` and mock DocuSeal. They cover contract-reference lookup and CORS; `test.md` covers the Admin owner-first/customer-second flow, sandbox integration, tenant isolation, link delivery, completion, ambiguity, and cleanup. `.env.example` contains placeholders only; keep real credentials in the gitignored `.env`.
+- Compose passes only the eSign configuration into the API container. From `services/esign-api/`, use `docker compose --env-file ..\..\.env up --build` when configuration is in the repository-root `.env`.
+- PostgreSQL init scripts under `docker/` must use LF line endings (`.gitattributes` enforces this on Windows checkouts); the app-role init script is safe to rerun to repair a database volume initialized while the script had CRLF. The API image and package engine require Node.js 22 to match the locked Supabase SDK versions.
+- Provider research before the DocuSeal switch: CodeB's public CSC v2 documentation describes software-backed self-signed credentials and disclaims advanced/QES status; Cleverbase's CSC service was only a partner-access candidate, with Indian nationality/onboarding eligibility unconfirmed. These providers are not part of the current runtime.

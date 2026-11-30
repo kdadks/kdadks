@@ -327,6 +327,7 @@ export interface ContractPDFOptions {
   includeSignatureBlocks: boolean;
   includeMilestones: boolean;
   includeParties?: boolean;
+  docusealSigners?: Array<{ name: string; role: string }>;
   watermark?: string; // "DRAFT", "CONFIDENTIAL", etc.
   headerText?: string;
   footerText?: string;

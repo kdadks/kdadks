@@ -1104,6 +1104,11 @@ export class ContractPDFGenerator {
    * Add signature blocks
    */
   private async addSignatureBlocks(): Promise<void> {
+    if (this.options.docusealSigners?.length) {
+      await this.addDocusealSignatureBlocks(this.options.docusealSigners);
+      return;
+    }
+
     const { leftMargin, rightMargin } = this.dimensions;
     const columnWidth = (rightMargin - leftMargin - 10) / 2;
 
@@ -1176,6 +1181,34 @@ export class ContractPDFGenerator {
     this.pdf.text('Date: __________________', col2X, this.currentY);
 
     this.currentY = Math.max(partyASigEndY, this.currentY);
+  }
+
+  private async addDocusealSignatureBlocks(signers: Array<{ name: string; role: string }>): Promise<void> {
+    const { leftMargin, rightMargin } = this.dimensions;
+    const gap = 10;
+    const columnWidth = (rightMargin - leftMargin - gap) / 2;
+    this.currentY += 8;
+
+    for (let index = 0; index < signers.length; index += 2) {
+      await this.checkPageBreak(28);
+      const rowY = this.currentY;
+      const rowSigners = signers.slice(index, index + 2);
+      rowSigners.forEach((signer, columnIndex) => {
+        const x = leftMargin + columnIndex * (columnWidth + gap);
+        const role = signer.role.replace(/[^A-Za-z0-9_-]/g, '');
+        this.pdf.setFontSize(8);
+        this.pdf.setFont('helvetica', 'bold');
+        this.pdf.text(signer.name, x, rowY);
+        this.pdf.setFont('helvetica', 'normal');
+        this.pdf.setFontSize(6);
+        this.pdf.text(`{{Signature;role=${role};type=signature}}`, x, rowY + 9);
+        this.pdf.setFontSize(7);
+        this.pdf.text(`Date: {{Date;role=${role};type=date}}`, x, rowY + 18);
+        this.pdf.setLineWidth(0.3);
+        this.pdf.line(x, rowY + 4, x + columnWidth, rowY + 4);
+      });
+      this.currentY += 28;
+    }
   }
 
   /**

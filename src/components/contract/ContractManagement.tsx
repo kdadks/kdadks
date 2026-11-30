@@ -12,6 +12,7 @@ import {
   AlertCircle,
   CheckCircle,
   DollarSign,
+  Send,
   X,
   Save
 } from 'lucide-react';
@@ -30,6 +31,7 @@ import EditContractModal from './EditContractModal';
 import StatusUpdateModal from './StatusUpdateModal';
 import CreateContractModal from './CreateContractModal';
 import ContractTemplateManagement from './ContractTemplateManagement';
+import SendContractForSignatureModal from './SendContractForSignatureModal';
 import { getEntityPrefix } from '../../utils/customerCodeUtils';
 import type { CompanySettings } from '../../types/invoice';
 import type { 
@@ -65,6 +67,9 @@ const ContractManagement: React.FC = () => {
   const [showEditModal, setShowEditModal] = useState(false);
   const [showStatusModal, setShowStatusModal] = useState(false);
   const [selectedContract, setSelectedContract] = useState<ContractWithDetails | null>(null);
+  const [signatureContract, setSignatureContract] = useState<ContractWithDetails | null>(null);
+  const [signatureCompany, setSignatureCompany] = useState<CompanySettings | null>(null);
+  const [signingContractId, setSigningContractId] = useState<string | null>(null);
   const [auditLogs, setAuditLogs] = useState<ContractAuditLog[]>([]);
   const [showAuditPanel, setShowAuditPanel] = useState(false);
   const [formData, setFormData] = useState<CreateContractData>({
@@ -458,6 +463,33 @@ const ContractManagement: React.FC = () => {
     }
   };
 
+  const handleSendForSignature = async (contractId: string) => {
+    if (!selectedCompany) {
+      showError('Select a company entity before sending a contract for signature');
+      return;
+    }
+
+    setSigningContractId(contractId);
+    try {
+      const fullContract = await contractService.getContractById(contractId);
+      if (!fullContract) {
+        showError('Contract not found');
+        return;
+      }
+      if (fullContract.company_settings_id !== selectedCompany.id) {
+        showError('The contract does not belong to the selected company entity');
+        return;
+      }
+      setSignatureContract(fullContract);
+      setSignatureCompany(selectedCompany);
+    } catch (err) {
+      console.error('Error loading contract for signature:', err);
+      showError('Could not load the contract for signature');
+    } finally {
+      setSigningContractId(null);
+    }
+  };
+
   // Get status badge color
   const getStatusBadge = (status: ContractStatus) => {
     const badges = {
@@ -702,6 +734,15 @@ const ContractManagement: React.FC = () => {
                       title="Download PDF"
                     >
                       <Download className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => void handleSendForSignature(contract.id)}
+                      disabled={signingContractId === contract.id}
+                      className="text-blue-600 hover:text-blue-900 disabled:opacity-50"
+                      title="Send for signature"
+                      aria-label={`Send ${contract.contract_number} for signature`}
+                    >
+                      <Send className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => handleDeleteContract(contract.id, contract.contract_number)}
@@ -950,6 +991,21 @@ const ContractManagement: React.FC = () => {
           onClose={() => {
             setShowStatusModal(false);
             setSelectedContract(null);
+          }}
+        />
+      )}
+
+      {signatureContract && signatureCompany && (
+        <SendContractForSignatureModal
+          contract={signatureContract}
+          company={signatureCompany}
+          onClose={() => {
+            setSignatureContract(null);
+            setSignatureCompany(null);
+          }}
+          onSuccess={(message) => {
+            showSuccess(message);
+            void loadData();
           }}
         />
       )}

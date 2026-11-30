@@ -1,0 +1,76 @@
+# Functional Test Guide
+
+## DocuSeal eSign API
+
+Run manual checks in an isolated development environment using a dedicated
+Supabase test project, a private test bucket, a non-production PostgreSQL
+database, and a DocuSeal sandbox API key. Never use live customer documents or
+production credentials.
+
+1. Run `npm test` from `services/esign-api`; the suite uses mocked DocuSeal
+   responses and does not require the sandbox.
+2. Configure `.env` with test database/JWT secrets, test Supabase settings, and
+   `DOCUSEAL_API_KEY`. Set `DOCUSEAL_API_BASE_URL` to the sandbox API host
+   supplied for the account (cloud default: `https://api.docuseal.com`).
+3. Start the API and database with `docker compose up --build`; confirm
+   `GET /health` reports `{"status":"ok"}`.
+4. Issue short-lived test JWTs from a trusted test backend. Confirm missing,
+   expired, wrong-issuer, wrong-audience, malformed-tenant, and cross-tenant
+   document requests are rejected.
+5. Upload a tagged test PDF as tenant A. Confirm the returned SHA-256 matches
+   the original bytes and the original is stored in the private bucket.
+6. Add signers whose roles match the PDF's DocuSeal tags (for example
+   `{{Signature;role=Signer1;type=signature}}`). Confirm invalid signer data,
+   duplicate roles/orders, and changes to a non-draft document are rejected.
+7. Send the document. Confirm the API calls `POST /submissions/pdf` with the
+   PDF, external signer IDs and `send_email: false`, returns links only for
+   currently eligible signers to the trusted backend, and excludes links from
+   audit events.
+8. Confirm the backend can deliver each returned signer link. Complete signers
+   in sequence (and test parallel mode separately); poll status, deliver newly
+   eligible signer links, and verify signer/document states follow DocuSeal's
+   reported status.
+9. After DocuSeal reports completion, confirm the final PDF is retrieved,
+   checked as a PDF, SHA-256 indexed, and stored in private storage. Confirm
+   download is unavailable before completion and returns only the locally
+   stored PDF afterward.
+10. Use a distinct tenant B JWT to confirm document metadata, status, audit,
+    and download for tenant A's UUID do not disclose the document.
+11. Simulate DocuSeal validation rejection, a network timeout/5xx during
+    submission creation, malformed provider responses, signed-PDF retrieval
+    failure, and storage/database failures. Confirm ambiguous create attempts
+    become `UNKNOWN` and are not automatically resubmitted.
+12. Exercise declined, expired, and cancelled submissions. Confirm they cannot
+    be downloaded as completed documents.
+13. Delete all `TEST_AGENT_` test objects and rows from the isolated test
+    environment and remove test submissions from the DocuSeal sandbox.
+
+Do not treat sandbox completion as legal validation or proof of an AES/QES
+signature. Confirm applicable identity assurance, jurisdiction, and evidence
+requirements with qualified reviewers.
+
+## Admin contract signing flow
+
+Run this workflow only with a test contract, test signer mailboxes, a
+non-production Supabase project/private bucket, an isolated eSign PostgreSQL
+database, and a DocuSeal test account.
+
+1. Select the matching company entity in Admin → Contracts and use the
+   send-for-signature action. Confirm the normal PDF download still works
+   unchanged.
+2. Enter the owner (Party A) and customer (Party B) email addresses. Confirm
+   the generated signing copy has a `Signer1` field for Party A and a `Signer2`
+   field for Party B, with sequential order fixed.
+3. Confirm only Party A receives the first invitation. Sign as Party A, return
+   to the contract status panel, and refresh. Confirm Party B becomes eligible
+   only after Party A's signature, then email Party B's signing link.
+4. Sign as Party B and refresh status. Confirm the eSign service stores the
+   completed PDF in the private Supabase eSign bucket and records completion
+   and hashes in the isolated eSign PostgreSQL database. Confirm the existing
+   contract is marked signed/active and the signed PDF downloads from Admin.
+5. Confirm cross-tenant access is rejected, the customer does not receive a
+   link before Party A signs, and incomplete/declined/expired documents cannot
+   be downloaded as completed PDFs.
+6. Remove all test contracts, uploaded objects, eSign rows, and DocuSeal test
+   submissions after verification. Never test using live customer contracts
+   or production signer addresses.

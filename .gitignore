@@ -60,6 +60,7 @@ netlify/functions/debug.js
 
 # Temporary Documentation and Status Files
 /*.md
+!/test.md
 !CONTRIBUTING.md
 !CHANGELOG.md
 !ENVIRONMENT_VARIABLES_FIX.md
@@ -73,6 +74,7 @@ netlify/functions/debug.js
 
 # SQL Files
 *.sql
+!services/esign-api/migrations/*.sql
 
 # Deployment Scripts (keep production ones)
 deploy.sh
