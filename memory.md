@@ -1,6 +1,6 @@
 # Project Memory — KDADKS Website
 
-> Auto-updated by AI agent after every implementation. Last updated: 2026-11-30 (Connected the Admin Contracts list to DocuSeal signing with owner-first/customer-second sequencing, tenant-scoped API access, verified invitation delivery, completion-state synchronization, and private signed-PDF retention.)
+> Auto-updated by AI agent after every implementation. Last updated: 2026-12-01 (Aligned all 8 official employment & intern document PDFs—`offer_letter`, `salary_certificate`, `experience_certificate`, `relieving_letter`, `form_16`, `form_24q` in `src/utils/employmentDocumentPdfGenerator.ts`, plus `intern_offer_letter` and `intern_experience_certificate` in `src/utils/internDocumentTemplates.ts`—with Indian IT industry standards: Ref. No./Date header bar, confidentiality markings, corporate letterhead fallback, `en-IN` formatting, structured tables, signatory/acceptance blocks, and `Page X of Y` footers.)
 
 A comprehensive knowledge base for the KDADKS website codebase. This file serves as a single source of truth for project architecture, conventions, patterns, menu structures, and key implementation details.
 

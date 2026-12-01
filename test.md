@@ -74,3 +74,13 @@ database, and a DocuSeal test account.
 6. Remove all test contracts, uploaded objects, eSign rows, and DocuSeal test
    submissions after verification. Never test using live customer contracts
    or production signer addresses.
+
+## HR Employee Documents (`/admin/hr/employees/documents`)
+
+Run this workflow using a test employee or `TEST_AGENT_` prefixed document and clean up any test records afterward.
+
+1. Open `/admin/hr/employees/documents` and click the **Preview** (eye) icon on an admin-generated document. Confirm the modal previews the exact generated PDF in an iframe (not raw `document_data` JSON), and that clicking **Download** inside the preview modal downloads the PDF.
+2. Click the **Preview** (eye) icon on an employee-uploaded document. Confirm it previews the uploaded PDF or image.
+3. Click **Edit** on an admin-generated document, modify a subset of fields (leaving other fields untouched), and click **Save & Regenerate PDF**.
+4. Confirm the newly generated PDF (for both regular employee and intern documents) includes both the updated fields and all untouched fields from `document_data`, and retains the official Indian IT document formatting (Ref. No., Date, confidentiality marking, structured tables, `en-IN` currency formatting, and `Page X of Y` footer).
+5. Click the **Download** button in the `/admin/hr/employees/documents` table row (and in the Preview modal) and confirm it downloads the latest regenerated PDF rather than a stale/cached version.

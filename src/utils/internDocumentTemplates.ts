@@ -15,7 +15,12 @@
  */
 
 import jsPDF from 'jspdf';
-import { PDFBrandingUtils } from './pdfBrandingUtils';
+import {
+  createPageHelper,
+  drawSignatoryBlock,
+  COLORS,
+  formatDateLong,
+} from './employmentDocumentPdfGenerator';
 import type {
   Employee,
   InternOfferLetterData,
@@ -176,14 +181,6 @@ export function validateInternExperienceCertificate(
 
 // ─── Date Utility ─────────────────────────────────────────────────────────────
 
-function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-  });
-}
-
 function calcDurationMonths(start: string, end: string): string {
   const s = new Date(start);
   const e = new Date(end);
@@ -208,342 +205,258 @@ export async function generateInternOfferLetterPDF(
   data: InternOfferLetterData,
   companySettings: CompanySettings | null,
   signatoryName?: string,
-  signatoryDesignation?: string
+  signatoryDesignation?: string,
+  docMeta?: { documentNumber?: string; documentDate?: string }
 ): Promise<jsPDF> {
   const pdf = new jsPDF('p', 'mm', 'a4');
   pdf.setFont('helvetica');
 
-  const dimensions = PDFBrandingUtils.getStandardDimensions();
-  const pageHeight = pdf.internal.pageSize.getHeight();
   const companyName = companySettings?.company_name || 'Kdadks';
   const programName = data.program_name || PROGRAM_NAME_DEFAULT;
+  const helper = await createPageHelper(pdf, {
+    companySettings,
+    hrSettings: null,
+    documentNumber: docMeta?.documentNumber || data.version_meta?.document_ref,
+    documentDate: docMeta?.documentDate || data.offer_date,
+  });
+  const { dimensions } = helper;
 
-  const FONT_SIZE = { title: 13, heading: 10, body: 10, small: 9 };
-  const LINE_HEIGHT = 5;
-  const SECTION_GAP = 8;
-  const PARAGRAPH_GAP = 6;
-
-  let contentStartY = dimensions.topMargin;
-  let contentEndY = pageHeight - dimensions.bottomMargin;
-
-  if (companySettings) {
-    const br = await PDFBrandingUtils.applyBranding(pdf, companySettings, dimensions);
-    contentStartY = br.contentStartY;
-    contentEndY = br.contentEndY;
-  }
-
-  let currentY = contentStartY;
-
-  const addNewPage = async () => {
-    pdf.addPage();
-    if (companySettings) {
-      const br = await PDFBrandingUtils.applyBranding(pdf, companySettings, dimensions);
-      contentStartY = br.contentStartY;
-      contentEndY = br.contentEndY;
-    }
-    currentY = contentStartY;
-  };
-
-  const checkBreak = async (space: number) => {
-    if (currentY + space > contentEndY) await addNewPage();
-  };
-
-  const writeWrapped = async (text: string, indent = 0) => {
-    const lines = pdf.splitTextToSize(text, dimensions.rightMargin - dimensions.leftMargin - indent);
-    for (const line of lines) {
-      await checkBreak(LINE_HEIGHT + 2);
-      pdf.text(line, dimensions.leftMargin + indent, currentY);
-      currentY += LINE_HEIGHT;
-    }
-  };
-
-  const writeSectionHeading = async (heading: string) => {
-    await checkBreak(15);
-    pdf.setFontSize(FONT_SIZE.heading);
-    pdf.setFont('helvetica', 'bold');
-    pdf.text(heading, dimensions.leftMargin, currentY);
-    currentY += SECTION_GAP;
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(FONT_SIZE.body);
-  };
-
-  const writeBullet = async (text: string) => {
-    await checkBreak(LINE_HEIGHT + 2);
-    pdf.text('•', dimensions.leftMargin + 3, currentY);
-    const lines = pdf.splitTextToSize(text, dimensions.rightMargin - dimensions.leftMargin - 10);
-    for (let i = 0; i < lines.length; i++) {
-      if (i > 0) await checkBreak(LINE_HEIGHT + 2);
-      pdf.text(lines[i], dimensions.leftMargin + 8, currentY);
-      if (i < lines.length - 1) currentY += LINE_HEIGHT;
-    }
-    currentY += LINE_HEIGHT;
-  };
-
-  // ── Version metadata footer helper ─────────────────────────────────────────
-  const writeVersionFooter = async () => {
-    if (data.version_meta) {
-      await checkBreak(20);
-      currentY += 8;
-      pdf.setFontSize(FONT_SIZE.small - 1);
-      pdf.setFont('helvetica', 'italic');
-      pdf.setTextColor(150, 150, 150);
-      const { version, template_version, created_at, approval_status, document_ref } = data.version_meta;
-      pdf.text(
-        `Doc Ref: ${document_ref ?? '—'} | Version: ${version} | Template: ${template_version} | Status: ${approval_status} | Created: ${new Date(created_at).toLocaleDateString('en-GB')}`,
-        dimensions.leftMargin,
-        currentY
-      );
-      pdf.setTextColor(0, 0, 0);
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(FONT_SIZE.body);
-    }
-  };
-
-  // ── Header ─────────────────────────────────────────────────────────────────
-  if (!companySettings?.header_image_data) {
-    pdf.setFontSize(14);
-    pdf.setFont('helvetica', 'bold');
-    pdf.text(companyName, dimensions.leftMargin, currentY);
-    currentY += 10;
-    pdf.setFontSize(FONT_SIZE.small);
-    pdf.setFont('helvetica', 'italic');
-    pdf.text(programName, dimensions.leftMargin, currentY);
-    currentY += 10;
-    pdf.setFont('helvetica', 'normal');
-  }
-
-  pdf.setFontSize(FONT_SIZE.body);
-  const offerDate = data.offer_date ? formatDate(data.offer_date) : new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
-  pdf.text(`Date: ${offerDate}`, dimensions.leftMargin, currentY);
-  currentY += 10;
+  await helper.drawTitleAndMeta('INTERNSHIP OFFER LETTER', {
+    confidential: true,
+    dateStr: data.offer_date || docMeta?.documentDate,
+  });
 
   // ── Addressee ──────────────────────────────────────────────────────────────
-  pdf.text('To,', dimensions.leftMargin, currentY);
-  currentY += LINE_HEIGHT;
-  pdf.setFont('helvetica', 'bold');
-  pdf.text(employee.full_name, dimensions.leftMargin, currentY);
-  currentY += LINE_HEIGHT;
+  pdf.setFontSize(10);
   pdf.setFont('helvetica', 'normal');
+  pdf.setTextColor(...COLORS.primary);
+  pdf.text('To,', dimensions.leftMargin, helper.getY());
+  helper.addY(5);
+  pdf.setFont('helvetica', 'bold');
+  pdf.text(employee.full_name, dimensions.leftMargin, helper.getY());
+  helper.addY(5);
+  pdf.setFont('helvetica', 'normal');
+
+  if (employee.employee_number) {
+    pdf.setFontSize(9);
+    pdf.setTextColor(...COLORS.muted);
+    pdf.text(`Intern / Candidate ID: ${employee.employee_number}`, dimensions.leftMargin, helper.getY());
+    helper.addY(4.5);
+    pdf.setFontSize(10);
+    pdf.setTextColor(...COLORS.primary);
+  }
 
   if (data.candidate_address) {
-    await writeWrapped(data.candidate_address);
-  } else if (employee.address_line1) {
-    pdf.text(employee.address_line1, dimensions.leftMargin, currentY);
-    currentY += LINE_HEIGHT;
-    if (employee.address_line2) { pdf.text(employee.address_line2, dimensions.leftMargin, currentY); currentY += LINE_HEIGHT; }
-    const cityLine = [employee.city, employee.state, employee.postal_code].filter(Boolean).join(', ');
-    if (cityLine) { pdf.text(cityLine, dimensions.leftMargin, currentY); currentY += LINE_HEIGHT; }
-  }
-  currentY += PARAGRAPH_GAP;
-
-  // ── Subject ────────────────────────────────────────────────────────────────
-  pdf.setFont('helvetica', 'bold');
-  pdf.text(`Subject: Internship Offer Letter – ${data.position}`, dimensions.leftMargin, currentY);
-  currentY += 10;
-  pdf.text(`Program: ${programName}`, dimensions.leftMargin, currentY);
-  currentY += 10;
-  pdf.setFont('helvetica', 'normal');
-
-  // ── Opening paragraph ─────────────────────────────────────────────────────
-  pdf.text(`Dear ${employee.full_name},`, dimensions.leftMargin, currentY);
-  currentY += SECTION_GAP;
-  const opening = `We are pleased to offer you an internship position as ${data.position} in the ${data.department} at ${companyName} under the ${programName}. This offer is valid subject to the terms and conditions set out below.`;
-  await writeWrapped(opening);
-  currentY += SECTION_GAP;
-
-  // ── Helper for writing key-value detail rows without text overlap ───────────
-  const writeDetailRow = async (label: string, value: string) => {
-    if (!value) return;
-    await checkBreak(LINE_HEIGHT + 2);
-    pdf.setFont('helvetica', 'bold');
-    pdf.text(`${label}: `, dimensions.leftMargin, currentY);
-    const labelWidth = pdf.getTextWidth(`${label}: `);
-    pdf.setFont('helvetica', 'normal');
-
-    const valLines = value.split('\n');
-    for (let i = 0; i < valLines.length; i++) {
-      const lineStr = valLines[i].trim();
-      if (!lineStr) continue;
-      const indentX = i === 0 ? labelWidth : 0;
-      const startX = dimensions.leftMargin + indentX;
-      const splitLines = pdf.splitTextToSize(lineStr, dimensions.rightMargin - startX);
-      for (let j = 0; j < splitLines.length; j++) {
-        await checkBreak(LINE_HEIGHT + 2);
-        const posX = (i === 0 && j === 0) ? (dimensions.leftMargin + labelWidth) : (dimensions.leftMargin + 20);
-        pdf.text(splitLines[j], posX, currentY);
-        currentY += LINE_HEIGHT;
-      }
+    for (const line of data.candidate_address.split('\n')) {
+      if (line.trim()) await helper.writeWrappedText(line.trim(), 0, 9.5, 4.8);
     }
-    currentY += 2;
-  };
+  } else if (employee.address_line1) {
+    const addrLines = [
+      employee.address_line1,
+      employee.address_line2,
+      [employee.city, employee.state, employee.postal_code].filter(Boolean).join(', '),
+    ].filter(Boolean);
+    for (const line of addrLines) {
+      await helper.writeWrappedText(line!, 0, 9.5, 4.8);
+    }
+  }
+  helper.addY(4);
 
-  // ── 1. Internship Scope & Duration ────────────────────────────────────────
-  await writeSectionHeading('1. Internship Scope & Duration');
+  // ── Subject & Program ──────────────────────────────────────────────────────
+  await helper.checkPageBreak(14);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(10);
+  pdf.text(`Subject: Internship Offer Letter – ${data.position}`, dimensions.leftMargin, helper.getY());
+  helper.addY(5.5);
+  pdf.setFontSize(9.5);
+  pdf.setTextColor(...COLORS.muted);
+  pdf.text(`Program: ${programName}${data.program_batch ? ` (${data.program_batch})` : ''}`, dimensions.leftMargin, helper.getY());
+  pdf.setTextColor(...COLORS.primary);
+  helper.addY(8);
+
+  // ── Opening paragraph ──────────────────────────────────────────────────────
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(10);
+  pdf.text(`Dear ${employee.full_name},`, dimensions.leftMargin, helper.getY());
+  helper.addY(6);
+  await helper.writeWrappedText(
+    `We are pleased to offer you an internship position as ${data.position} in the ${data.department} department at ${companyName} under the ${programName}. This offer is valid subject to the terms and conditions set out below.`
+  );
+  helper.addY(4);
+
+  // ── 1. Internship & Position Summary Table ─────────────────────────────────
+  await helper.writeSectionHeading('1. Internship & Position Details');
   const duration = data.internship_duration || calcDurationMonths(data.joining_date, data.end_date);
-  await writeDetailRow('Date of Joining', formatDate(data.joining_date));
-  await writeDetailRow('End Date', formatDate(data.end_date));
-  await writeDetailRow('Duration', duration);
-  currentY += PARAGRAPH_GAP;
-  if (data.internship_scope) {
-    await writeWrapped(data.internship_scope);
-  } else {
-    await writeWrapped(
-      `The internship is designed to provide hands-on practical experience in ${data.department}. The scope may be revised by the supervisor based on project requirements and intern progress.`
-    );
-  }
-  currentY += SECTION_GAP;
+  const locTypeStr = data.work_location_type
+    ? data.work_location_type.charAt(0).toUpperCase() + data.work_location_type.slice(1)
+    : 'Onsite';
 
-  // ── 2. Internship Program Details ─────────────────────────────────────────
-  await writeSectionHeading('2. Internship Program Details');
-  await writeWrapped(`Program: ${programName}`);
-  if (data.program_batch) await writeWrapped(`Batch: ${data.program_batch}`);
-  if (data.program_notes) { currentY += PARAGRAPH_GAP; await writeWrapped(data.program_notes); }
-  currentY += SECTION_GAP;
+  await helper.drawKeyValueTable([
+    ['Intern Title / Role', data.position],
+    ['Department', data.department],
+    ['Program & Batch', `${programName}${data.program_batch ? ` — ${data.program_batch}` : ''}`],
+    ['Supervisor / Mentor', `${data.supervisor_name || 'Assigned Mentor'}${data.supervisor_title ? ` (${data.supervisor_title})` : ''}`],
+    ['Internship Start Date', formatDateLong(data.joining_date)],
+    ['Internship End Date', formatDateLong(data.end_date)],
+    ['Duration', duration],
+    ['Work Mode', locTypeStr],
+    ['Work Location', data.work_location_type !== 'remote' ? (data.work_location || '') : 'Remote'],
+    [
+      'Working Hours',
+      data.working_hours_start && data.working_hours_end
+        ? `${data.working_hours_start} – ${data.working_hours_end}, ${data.working_days || 'Monday to Friday'}`
+        : '',
+    ],
+  ]);
 
-  // ── 3. Position & Reporting ───────────────────────────────────────────────
-  await writeSectionHeading('3. Position & Reporting');
-  const locTypeStr = data.work_location_type ? (data.work_location_type.charAt(0).toUpperCase() + data.work_location_type.slice(1)) : 'Onsite';
+  // ── 2. Internship Scope & Program Notes ────────────────────────────────────
+  await helper.writeSectionHeading('2. Internship Scope & Objectives');
+  await helper.writeWrappedText(
+    data.internship_scope ||
+      `This internship is structured to provide hands-on practical experience in ${data.department}. The scope may be refined by your supervisor based on project requirements and learning progress.`
+  );
+  if (data.program_notes) {
+    helper.addY(2);
+    await helper.writeWrappedText(data.program_notes);
+  }
+  helper.addY(4);
 
-  await writeDetailRow('Intern Title', data.position);
-  await writeDetailRow('Department', data.department);
-  await writeDetailRow('Supervisor', `${data.supervisor_name || '[Supervisor Name]'}${data.supervisor_title ? ' (' + data.supervisor_title + ')' : ''}`);
-  await writeDetailRow('Work Location Type', locTypeStr);
-  if (data.work_location_type !== 'remote' && data.work_location) {
-    await writeDetailRow('Work Location Address', data.work_location);
+  // ── 3. Duties & Responsibilities ───────────────────────────────────────────
+  await helper.writeSectionHeading('3. Duties, Responsibilities & Learning Objectives');
+  await helper.writeWrappedText('During the internship, you will be expected to:');
+  helper.addY(2);
+  const duties = data.duties_and_responsibilities
+    ? data.duties_and_responsibilities.split('\n').filter((d) => d.trim())
+    : [
+        'Assist the team with project-related tasks as assigned by the supervisor',
+        'Participate in team meetings, standups, and knowledge-sharing sessions',
+        'Document work progress and submit periodic reports to the supervisor',
+        'Adhere to company policies, code of conduct, and information security standards',
+        'Perform other learning-oriented tasks reasonably assigned by the supervisor',
+      ];
+  for (const duty of duties) {
+    await helper.writeBulletPoint(duty.trim());
   }
-  if (data.working_hours_start && data.working_hours_end) {
-    await writeWrapped(`Working Hours: ${data.working_hours_start} – ${data.working_hours_end}, ${data.working_days || 'Monday to Friday'}`);
-  }
-  currentY += SECTION_GAP;
 
-  // ── 4. Duties & Responsibilities ─────────────────────────────────────────
-  await writeSectionHeading('4. Duties & Responsibilities');
-  if (data.duties_and_responsibilities) {
-    await writeWrapped('During the internship, you will be expected to:');
-    currentY += PARAGRAPH_GAP;
-    const duties = data.duties_and_responsibilities.split('\n').filter(d => d.trim());
-    for (const duty of duties) await writeBullet(duty.trim());
-  } else {
-    await writeWrapped('During the internship, you will be expected to:');
-    currentY += PARAGRAPH_GAP;
-    const defaultDuties = [
-      'Assist the team with project-related tasks as assigned by the supervisor',
-      'Participate in team meetings, standups, and knowledge-sharing sessions',
-      'Document work progress and submit weekly reports to the supervisor',
-      'Adhere to company policies, code of conduct, and professional standards',
-      'Any other duties reasonably assigned by the supervisor',
-    ];
-    for (const d of defaultDuties) await writeBullet(d);
-  }
   if (data.learning_objectives) {
-    currentY += PARAGRAPH_GAP;
-    await writeWrapped('Learning Objectives:');
-    currentY += 2;
-    const objectives = data.learning_objectives.split('\n').filter(o => o.trim());
-    for (const obj of objectives) await writeBullet(obj.trim());
+    helper.addY(3);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(9.5);
+    pdf.text('Learning Objectives:', dimensions.leftMargin, helper.getY());
+    helper.addY(5);
+    for (const obj of data.learning_objectives.split('\n').filter((o) => o.trim())) {
+      await helper.writeBulletPoint(obj.trim());
+    }
   }
-  currentY += SECTION_GAP;
+  helper.addY(4);
 
-  // ── 5. Compensation & Reimbursements ──────────────────────────────────────
-  await writeSectionHeading('5. Compensation & Reimbursements');
+  // ── 4. Stipend & Reimbursements ────────────────────────────────────────────
+  await helper.writeSectionHeading('4. Stipend & Reimbursements');
   if (!data.is_paid) {
-    await writeWrapped(
-      'This internship is UNPAID. No salary, stipend, or monetary remuneration will be paid to the intern unless explicitly amended in writing by the company. The primary benefit is professional development, mentorship, and a certificate of completion.'
+    await helper.writeWrappedText(
+      'This internship is UNPAID. No salary, stipend, or monetary remuneration will be paid to the intern unless explicitly amended in writing by the company. The primary benefit is professional development, mentorship, and an official certificate of completion.'
     );
   } else {
     const currency = data.stipend_currency || 'INR';
     const amount = (data.stipend_amount ?? 0).toLocaleString('en-IN');
-    await writeWrapped(`This internship carries a monthly stipend of ${currency} ${amount}, payable at the end of each calendar month.`);
+    await helper.writeWrappedText(
+      `This internship carries a monthly stipend of ${currency} ${amount}, payable at the end of each calendar month subject to applicable statutory deductions.`
+    );
   }
   if (data.reimbursement_details) {
-    currentY += PARAGRAPH_GAP;
-    await writeWrapped(`Reimbursements: ${data.reimbursement_details}`);
+    helper.addY(2);
+    await helper.writeWrappedText(`Reimbursements: ${data.reimbursement_details}`);
   }
-  currentY += SECTION_GAP;
+  helper.addY(4);
 
-  // ── 6. Code of Conduct & Ethics ────────────────────────────────────────────
-  await writeSectionHeading('6. Code of Conduct & Professional Ethics');
-  await writeWrapped(
+  // ── 5. Code of Conduct & Ethics ────────────────────────────────────────────
+  await helper.writeSectionHeading('5. Code of Conduct & Professional Ethics');
+  await helper.writeWrappedText(
     `As an intern at ${companyName}, you are expected to maintain high standards of professional integrity, punctual attendance, respectful communication, and compliance with all company directives, IT security rules, and workplace policies.`
   );
-  currentY += SECTION_GAP;
+  helper.addY(4);
 
-  // ── 7. Confidentiality & Non-Disclosure ────────────────────────────────────
+  let sectionNum = 6;
   if (data.confidentiality_clause !== false) {
-    await writeSectionHeading('7. Confidentiality & Non-Disclosure');
-    await writeWrapped(INTERN_CONFIDENTIALITY_CLAUSE);
-    currentY += SECTION_GAP;
+    await helper.writeSectionHeading(`${sectionNum++}. Confidentiality & Non-Disclosure`);
+    await helper.writeWrappedText(INTERN_CONFIDENTIALITY_CLAUSE);
+    helper.addY(4);
   }
 
-  // ── 8. Intellectual Property Assignment ───────────────────────────────────
   if (data.ip_assignment_clause !== false) {
-    await writeSectionHeading('8. Intellectual Property Assignment');
-    await writeWrapped(
+    await helper.writeSectionHeading(`${sectionNum++}. Intellectual Property Assignment`);
+    await helper.writeWrappedText(
       data.ip_clause_text ||
-      `All source code, designs, algorithms, intellectual property, and documentation produced by the intern during this program shall remain the exclusive property of ${companyName}.`
+        `All source code, designs, algorithms, intellectual property, and documentation produced by the intern during this program shall remain the exclusive property of ${companyName}.`
     );
-    currentY += SECTION_GAP;
+    helper.addY(4);
   }
 
-  // ── 9. Company Assets & Care ─────────────────────────────────────────────
-  await writeSectionHeading('9. Company Assets Care & Return');
-  await writeWrapped(
+  await helper.writeSectionHeading(`${sectionNum++}. Company Assets Care & Return`);
+  await helper.writeWrappedText(
     data.asset_clause_text ||
-    `The intern is responsible for the care and proper ethical use of all ${companyName}-issued equipment, software access, and data. All physical and digital company assets must be returned immediately upon program exit.`
+      `The intern is responsible for the care and proper ethical use of all ${companyName}-issued equipment, software access, and data. All physical and digital company assets must be returned immediately upon program exit.`
   );
-  currentY += SECTION_GAP;
+  helper.addY(4);
 
-  // ── 10. Probation & Termination / Notice Period ───────────────────────────
-  await writeSectionHeading('10. Termination & Notice Period');
-  await writeWrapped(
-    `Either party may terminate this internship engagement at any time by providing 7 days written notice. In cases of gross misconduct, breach of confidentiality, or policy violation, ${companyName} reserves the right to terminate the internship immediately without prior notice.`
+  await helper.writeSectionHeading(`${sectionNum++}. Termination & Notice Period`);
+  await helper.writeWrappedText(
+    `Either party may terminate this internship engagement at any time by providing 7 days' written notice. In cases of gross misconduct, breach of confidentiality, or policy violation, ${companyName} reserves the right to terminate the internship immediately without prior notice.`
   );
-  currentY += SECTION_GAP;
+  helper.addY(4);
 
-  // ── 11. Governing Law & Jurisdiction ──────────────────────────────────────
   if (data.jurisdiction) {
-    await writeSectionHeading('11. Governing Law & Jurisdiction');
-    await writeWrapped(`This internship agreement shall be governed by and construed in accordance with the laws of ${data.jurisdiction}.`);
-    currentY += SECTION_GAP;
+    await helper.writeSectionHeading(`${sectionNum++}. Governing Law & Jurisdiction`);
+    await helper.writeWrappedText(
+      `This internship agreement shall be governed by and construed in accordance with the laws of ${data.jurisdiction}.`
+    );
+    helper.addY(4);
   }
 
-  // ── 12. Legal Disclaimer & Compliance ─────────────────────────────────────
-  await writeSectionHeading('12. Legal Disclaimer & Compliance');
-  await writeWrapped(data.legal_disclaimer || INTERN_LEGAL_DISCLAIMER);
-  currentY += SECTION_GAP;
+  await helper.writeSectionHeading(`${sectionNum++}. Legal Disclaimer & Compliance`);
+  await helper.writeWrappedText(data.legal_disclaimer || INTERN_LEGAL_DISCLAIMER, 0, 9.5, 4.8);
+  helper.addY(4);
 
-  // ── 13. Acceptance of Offer & Side-by-Side Signatures ──────────────────────
-  await writeSectionHeading('13. Acceptance of Offer');
-  await writeWrapped('Please sign and return a copy of this letter within 3 working days to confirm your acceptance. Failure to do so may result in withdrawal of this offer.');
-  currentY += SECTION_GAP;
+  // ── Acceptance & Dual Signature Block ──────────────────────────────────────
+  await helper.writeSectionHeading(`${sectionNum}. Acceptance of Offer`);
+  await helper.writeWrappedText(
+    'Please sign and return a copy of this letter within 3 working days to confirm your acceptance. Failure to do so may result in withdrawal of this offer.'
+  );
+  helper.addY(6);
 
-  await checkBreak(45);
+  await helper.checkPageBreak(48);
   const leftColX = dimensions.leftMargin;
   const rightColX = dimensions.leftMargin + 95;
-  const sigStartY = currentY;
+  const sigStartY = helper.getY();
 
-  // Left Column: Accepted by (Intern)
   pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(9.5);
   pdf.text('Accepted by (Intern):', leftColX, sigStartY);
-  pdf.line(leftColX, sigStartY + 8, leftColX + 70, sigStartY + 8);
+  pdf.line(leftColX, sigStartY + 12, leftColX + 70, sigStartY + 12);
   pdf.setFont('helvetica', 'normal');
-  pdf.text(`Name: ${employee.full_name}`, leftColX, sigStartY + 14);
-  pdf.text('Date: ___________________', leftColX, sigStartY + 20);
+  pdf.text(`Name: ${employee.full_name}`, leftColX, sigStartY + 18);
+  pdf.text('Date: ___________________', leftColX, sigStartY + 24);
 
-  // Right Column: Issued by Company
   pdf.setFont('helvetica', 'bold');
-  pdf.text(`Issued by ${companyName}:`, rightColX, sigStartY);
-  pdf.line(rightColX, sigStartY + 8, rightColX + 70, sigStartY + 8);
+  pdf.text(`For ${companyName}:`, rightColX, sigStartY);
+  pdf.line(rightColX, sigStartY + 12, rightColX + 70, sigStartY + 12);
 
-  let rightY = sigStartY + 14;
-  const sigName = data.signatory_name || signatoryName || '';
-  const sigDesig = data.signatory_designation || signatoryDesignation || '';
-  if (sigName) { pdf.setFont('helvetica', 'bold'); pdf.text(sigName, rightColX, rightY); rightY += 5; }
-  if (sigDesig) { pdf.setFont('helvetica', 'normal'); pdf.text(sigDesig, rightColX, rightY); rightY += 5; }
-  if (data.signatory_contact) { pdf.setFont('helvetica', 'normal'); pdf.text(data.signatory_contact, rightColX, rightY); rightY += 5; }
+  let rightY = sigStartY + 18;
+  const sigName = data.signatory_name || signatoryName || 'Authorized Signatory';
+  const sigDesig = data.signatory_designation || signatoryDesignation || 'Human Resources';
+  pdf.setFont('helvetica', 'bold');
+  pdf.text(sigName, rightColX, rightY);
+  rightY += 5;
+  pdf.setFont('helvetica', 'normal');
+  pdf.text(sigDesig, rightColX, rightY);
+  rightY += 5;
+  if (data.signatory_contact) {
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(...COLORS.muted);
+    pdf.text(data.signatory_contact, rightColX, rightY);
+  }
 
-  currentY = Math.max(sigStartY + 25, rightY + 5);
-
+  helper.finalizeFooters(true);
   return pdf;
 }
 
@@ -551,237 +464,136 @@ export async function generateInternOfferLetterPDF(
 
 /**
  * Generates a jsPDF instance for an ITWala Academy Internship Experience Certificate.
- * Extends the base experience-certificate template with internship-specific sections
- * (program metadata, projects, skills, rating).
+ * Aligned with Indian IT industry standard formatting.
  */
 export async function generateInternExperienceCertificatePDF(
   employee: Employee,
   data: InternExperienceCertificateData,
   companySettings: CompanySettings | null,
   signatoryName?: string,
-  signatoryDesignation?: string
+  signatoryDesignation?: string,
+  docMeta?: { documentNumber?: string; documentDate?: string }
 ): Promise<jsPDF> {
   const pdf = new jsPDF('p', 'mm', 'a4');
-  const dimensions = PDFBrandingUtils.getStandardDimensions();
-  const pageWidth = pdf.internal.pageSize.getWidth();
-  const pageHeight = pdf.internal.pageSize.getHeight();
+  pdf.setFont('helvetica');
+
   const companyName = companySettings?.company_name || 'Kdadks';
   const programName = data.program_name || PROGRAM_NAME_DEFAULT;
+  const helper = await createPageHelper(pdf, {
+    companySettings,
+    hrSettings: null,
+    documentNumber: docMeta?.documentNumber || data.version_meta?.document_ref,
+    documentDate: docMeta?.documentDate || data.issued_date,
+  });
+  const { dimensions } = helper;
 
-  const FONT_SIZE = { title: 16, heading: 11, body: 11, small: 9 };
-  const LINE_HEIGHT = 7;
-  const contentWidth = dimensions.rightMargin - dimensions.leftMargin;
+  await helper.drawTitleAndMeta('INTERNSHIP EXPERIENCE CERTIFICATE', {
+    confidential: false,
+    dateStr: data.issued_date || docMeta?.documentDate,
+  });
 
-  let contentStartY = dimensions.topMargin;
-  let contentEndY = pageHeight - dimensions.bottomMargin;
-
-  if (companySettings) {
-    const br = await PDFBrandingUtils.applyBranding(pdf, companySettings, dimensions);
-    contentStartY = br.contentStartY;
-    contentEndY = br.contentEndY;
-  }
-
-  let currentY = contentStartY;
-
-  const addNewPage = async () => {
-    pdf.addPage();
-    if (companySettings) {
-      const br = await PDFBrandingUtils.applyBranding(pdf, companySettings, dimensions);
-      contentStartY = br.contentStartY;
-      contentEndY = br.contentEndY;
-    }
-    currentY = contentStartY;
-  };
-
-  const checkBreak = async (space: number) => {
-    if (currentY + space > contentEndY) await addNewPage();
-  };
-
-  const writeWrapped = async (text: string, indent = 0) => {
-    const lines = pdf.splitTextToSize(text, contentWidth - indent);
-    for (const line of lines) {
-      await checkBreak(LINE_HEIGHT);
-      pdf.text(line, dimensions.leftMargin + indent, currentY);
-      currentY += LINE_HEIGHT;
-    }
-  };
-
-  const writeVersionFooter = async () => {
-    if (data.version_meta) {
-      await checkBreak(18);
-      currentY += 6;
-      pdf.setFontSize(FONT_SIZE.small - 1);
-      pdf.setFont('helvetica', 'italic');
-      pdf.setTextColor(150, 150, 150);
-      const { version, template_version, created_at, approval_status, document_ref } = data.version_meta;
-      pdf.text(
-        `Doc Ref: ${document_ref ?? '—'} | Version: ${version} | Template: ${template_version} | Status: ${approval_status} | Issued: ${new Date(created_at).toLocaleDateString('en-GB')}`,
-        dimensions.leftMargin,
-        currentY
-      );
-      pdf.setTextColor(0, 0, 0);
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(FONT_SIZE.body);
-    }
-  };
-
-  // ── Company Header ──────────────────────────────────────────────────────────
-  if (!companySettings?.header_image_data) {
-    pdf.setFontSize(14);
-    pdf.setFont('helvetica', 'bold');
-    pdf.text(companyName, pageWidth / 2, currentY, { align: 'center' });
-    currentY += 6;
-    if (companySettings?.address_line1) {
-      pdf.setFontSize(FONT_SIZE.small);
-      pdf.setFont('helvetica', 'normal');
-      const addr = [companySettings.address_line1, companySettings.address_line2, companySettings.city, companySettings.state, companySettings.postal_code].filter(Boolean).join(', ');
-      pdf.text(addr, pageWidth / 2, currentY, { align: 'center' });
-      currentY += 5;
-    }
-    pdf.setFontSize(FONT_SIZE.small);
-    pdf.setFont('helvetica', 'italic');
-    pdf.text(programName, pageWidth / 2, currentY, { align: 'center' });
-    currentY += 12;
-  }
-
-  // ── Certificate Title ──────────────────────────────────────────────────────
-  pdf.setFontSize(FONT_SIZE.title);
+  // ── To Whomsoever It May Concern ───────────────────────────────────────────
+  await helper.checkPageBreak(12);
+  pdf.setFontSize(10.5);
   pdf.setFont('helvetica', 'bold');
-  pdf.text('INTERNSHIP EXPERIENCE CERTIFICATE', pageWidth / 2, currentY, { align: 'center' });
-  currentY += 14;
+  pdf.text('TO WHOMSOEVER IT MAY CONCERN', dimensions.leftMargin, helper.getY());
+  helper.addY(8);
 
-  // ── Issued Date & Reference ────────────────────────────────────────────────
-  pdf.setFontSize(FONT_SIZE.body);
-  pdf.setFont('helvetica', 'normal');
-  const issuedDate = data.issued_date ? formatDate(data.issued_date) : new Date().toLocaleDateString('en-GB');
-  pdf.text(`Date: ${issuedDate}`, dimensions.rightMargin, currentY, { align: 'right' });
-  currentY += 14;
-
-  // ── To Whom It May Concern ─────────────────────────────────────────────────
-  pdf.setFont('helvetica', 'bold');
-  pdf.text('TO WHOM IT MAY CONCERN', dimensions.leftMargin, currentY);
-  currentY += LINE_HEIGHT + 4;
-
-  // ── Core Certification Paragraph ───────────────────────────────────────────
-  pdf.setFont('helvetica', 'normal');
   const internName = data.employee_name || employee.full_name;
   const periodOfEmployment = data.period_of_employment || calcDurationMonths(data.date_of_joining, data.last_working_date);
   const internType = data.internship_type ? ` (${data.internship_type})` : '';
 
-  const certPara1 = `This is to certify that ${internName} successfully completed an internship${internType} as ${data.designation}${data.department ? ' in the ' + data.department + ' department' : ''} at ${companyName} under the ${programName}${data.program_batch ? ', ' + data.program_batch : ''}.`;
-  const certPara2 = `The internship commenced on ${formatDate(data.date_of_joining)} and concluded on ${formatDate(data.last_working_date)}, spanning a period of ${periodOfEmployment}.`;
+  await helper.writeWrappedText(
+    `This is to certify that ${internName} successfully completed an internship${internType} as ${data.designation}${data.department ? ` in the ${data.department} department` : ''} at ${companyName} under the ${programName}${data.program_batch ? `, ${data.program_batch}` : ''}, from ${formatDateLong(data.date_of_joining)} to ${formatDateLong(data.last_working_date)}.`
+  );
+  helper.addY(4);
 
-  await writeWrapped(certPara1);
-  currentY += 4;
-  await writeWrapped(certPara2);
-  currentY += 8;
+  // ── Structured Internship Record Table ─────────────────────────────────────
+  await helper.drawKeyValueTable([
+    ['Intern Name', internName],
+    ['Intern ID', employee.employee_number || 'N/A'],
+    ['Role / Designation', data.designation],
+    ['Department', data.department || 'Technology & Operations'],
+    ['Program & Batch', `${programName}${data.program_batch ? ` — ${data.program_batch}` : ''}`],
+    ['Internship Period', `${formatDateLong(data.date_of_joining)} to ${formatDateLong(data.last_working_date)} (${periodOfEmployment})`],
+    [
+      'Supervisor / Mentor',
+      data.supervisor_name
+        ? `${data.supervisor_name}${data.supervisor_title ? ` (${data.supervisor_title})` : ''}`
+        : '',
+    ],
+    [
+      'Stipend Status',
+      data.was_paid && data.stipend_details ? data.stipend_details : 'Unpaid Educational Internship',
+    ],
+  ]);
 
-  // ── Supervisor ────────────────────────────────────────────────────────────
-  if (data.supervisor_name) {
-    pdf.setFont('helvetica', 'normal');
-    await writeWrapped(`The internship was supervised by ${data.supervisor_name}${data.supervisor_title ? ' (' + data.supervisor_title + ')' : ''}.`);
-    currentY += 4;
-  }
-
-  // ── Projects & Achievements ───────────────────────────────────────────────
   if (data.projects_worked_on) {
-    currentY += 4;
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('Projects & Work Undertaken:', dimensions.leftMargin, currentY);
-    currentY += LINE_HEIGHT;
-    pdf.setFont('helvetica', 'normal');
-    const projects = data.projects_worked_on.split('\n').filter(p => p.trim());
-    for (const proj of projects) {
-      const bulletLines = pdf.splitTextToSize(`• ${proj.trim()}`, contentWidth - 5);
-      for (const line of bulletLines) {
-        await checkBreak(LINE_HEIGHT);
-        pdf.text(line, dimensions.leftMargin + 5, currentY);
-        currentY += LINE_HEIGHT;
-      }
+    await helper.writeSectionHeading('Projects & Work Undertaken');
+    for (const proj of data.projects_worked_on.split('\n').filter((p) => p.trim())) {
+      await helper.writeBulletPoint(proj.trim());
     }
-    currentY += 4;
+    helper.addY(4);
   }
 
-  // ── Key Achievements ─────────────────────────────────────────────────────
   if (data.key_achievements) {
-    currentY += 2;
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('Key Achievements:', dimensions.leftMargin, currentY);
-    currentY += LINE_HEIGHT;
-    pdf.setFont('helvetica', 'normal');
-    await writeWrapped(data.key_achievements, 5);
-    currentY += 4;
+    await helper.writeSectionHeading('Key Achievements');
+    await helper.writeWrappedText(data.key_achievements);
+    helper.addY(4);
   }
 
-  // ── Skills Acquired ───────────────────────────────────────────────────────
   if (data.skills_acquired) {
-    currentY += 2;
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('Skills Acquired:', dimensions.leftMargin, currentY);
-    currentY += LINE_HEIGHT;
-    pdf.setFont('helvetica', 'normal');
-    await writeWrapped(data.skills_acquired, 5);
-    currentY += 4;
+    await helper.writeSectionHeading('Skills Acquired');
+    await helper.writeWrappedText(data.skills_acquired);
+    helper.addY(4);
   }
 
-  // ── Performance & Conduct ─────────────────────────────────────────────────
   if (data.performance_note) {
-    currentY += 2;
-    await writeWrapped(data.performance_note);
-    currentY += 4;
+    await helper.writeWrappedText(data.performance_note);
+    helper.addY(3);
   }
   if (data.conduct_note) {
-    await writeWrapped(data.conduct_note);
-    currentY += 4;
+    await helper.writeWrappedText(data.conduct_note);
+    helper.addY(3);
   }
 
-  // ── Overall Rating ────────────────────────────────────────────────────────
   if (data.overall_rating) {
     const ratingText = {
-      excellent: 'excellent',
-      good: 'good',
-      satisfactory: 'satisfactory',
+      excellent: 'EXCELLENT',
+      good: 'GOOD',
+      satisfactory: 'SATISFACTORY',
     }[data.overall_rating];
-    await writeWrapped(
-      `Overall, ${employee.first_name}'s performance during the internship is assessed as ${ratingText.toUpperCase()}.`
+    await helper.writeWrappedText(
+      `Overall, ${employee.first_name}'s performance during the internship is assessed as ${ratingText}.`
     );
-    currentY += 4;
+    helper.addY(4);
   }
 
-  // ── Compensation Reference ────────────────────────────────────────────────
-  if (data.was_paid === false || !data.was_paid) {
-    await writeWrapped('This was an unpaid internship, and no monetary compensation was provided during the tenure.');
-  } else if (data.stipend_details) {
-    await writeWrapped(`Compensation: ${data.stipend_details}`);
-  }
-  currentY += 4;
+  await helper.writeWrappedText(
+    `We wish ${employee.first_name} all the best in their future academic and professional endeavors.`
+  );
+  helper.addY(10);
 
-  // ── Closing ───────────────────────────────────────────────────────────────
-  const closingText = `We wish ${employee.first_name} all the best in their future academic and professional endeavors. This certificate is issued in good faith and without any prejudice.`;
-  await writeWrapped(closingText);
-  currentY += 14;
+  await helper.checkPageBreak(42);
+  drawSignatoryBlock(
+    pdf,
+    helper,
+    companyName,
+    data.signatory_name || signatoryName || 'Authorized Signatory',
+    data.signatory_designation || signatoryDesignation || 'Human Resources',
+    data.contact_details || (companySettings?.email ? `HR Verification: ${companySettings.email}` : undefined)
+  );
+  helper.addY(4);
 
-  // ── Signature Section ─────────────────────────────────────────────────────
-  pdf.setFont('helvetica', 'normal');
-  pdf.text(`For ${companyName}`, dimensions.leftMargin, currentY);
-  currentY += 18;
+  await helper.writeWrappedText(
+    data.legal_disclaimer ||
+      'Disclaimer: This certificate is issued exclusively for verifying internship tenure at ITWala Academy / Kdadks and shall not be construed as a certificate of permanent employment.',
+    0,
+    8.5,
+    4.5
+  );
 
-  const sigName = data.signatory_name || signatoryName || '';
-  const sigDesig = data.signatory_designation || signatoryDesignation || '';
-  if (sigName) { pdf.setFont('helvetica', 'bold'); pdf.text(sigName, dimensions.leftMargin, currentY); currentY += 5; }
-  if (sigDesig) { pdf.setFont('helvetica', 'normal'); pdf.text(sigDesig, dimensions.leftMargin, currentY); currentY += 5; }
-  if (data.contact_details) { pdf.text(data.contact_details, dimensions.leftMargin, currentY); currentY += 5; }
-
-  // ── Legal Disclaimer ──────────────────────────────────────────────────────
-  currentY += 8;
-  pdf.setFontSize(FONT_SIZE.small);
-  pdf.setFont('helvetica', 'italic');
-  pdf.setTextColor(100, 100, 100);
-  await writeWrapped(data.legal_disclaimer || 'This certificate is issued exclusively for the purpose of verifying internship tenure at ITWala Academy / Kdadks and shall not be construed as a certificate of permanent employment.');
-  pdf.setTextColor(0, 0, 0);
-  pdf.setFont('helvetica', 'normal');
-  pdf.setFontSize(11);
-
+  helper.finalizeFooters(false);
   return pdf;
 }
 

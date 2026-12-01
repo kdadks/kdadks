@@ -41,6 +41,14 @@ import {
   PROGRAM_NAME_DEFAULT,
 } from '../../utils/internDocumentTemplates';
 import { getPrefilledDocumentData, getJurisdictionInfo } from '../../utils/employmentDocumentTemplates';
+import {
+  buildOfferLetterPDF,
+  buildSalaryCertificatePDF,
+  buildExperienceCertificatePDF,
+  buildRelievingLetterPDF,
+  buildForm16PDF,
+  buildForm24QPDF,
+} from '../../utils/employmentDocumentPdfGenerator';
 import { EmailService } from '../../services/emailService';
 import { useToast } from '../ui/ToastProvider';
 import { useActionProgress } from '../../contexts/ActionProgressContext';
@@ -121,9 +129,7 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
   const [editedDocumentData, setEditedDocumentData] = useState<any>({});
   const [isSavingDocument, setIsSavingDocument] = useState(false);
 
-  // Document viewing state
-  const [viewingDocument, setViewingDocument] = useState<EmploymentDocument | null>(null);
-  const [showViewModal, setShowViewModal] = useState(false);
+  // Document viewing state (uses showDocPreviewModal / previewDocUrl / previewingDoc)
 
   // Document delete state
   const [showDeleteDocumentModal, setShowDeleteDocumentModal] = useState(false);
@@ -355,9 +361,171 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
     }
   };
 
+  const generateDocumentPDFByType = async (
+    docType: DocumentType,
+    employee: Employee,
+    docData: any,
+    docMeta?: { documentNumber?: string; documentDate?: string }
+  ): Promise<jsPDF> => {
+    const pdfCtx = {
+      companySettings,
+      hrSettings,
+      documentNumber: docMeta?.documentNumber,
+      documentDate: docMeta?.documentDate,
+    };
+
+    switch (docType) {
+      case 'offer_letter':
+        return buildOfferLetterPDF(employee, docData as OfferLetterData, pdfCtx);
+      case 'salary_certificate':
+        return buildSalaryCertificatePDF(employee, docData as SalaryCertificateData, pdfCtx);
+      case 'experience_certificate':
+        return buildExperienceCertificatePDF(employee, docData as ExperienceCertificateData, pdfCtx);
+      case 'relieving_letter':
+        return buildRelievingLetterPDF(employee, docData as RelievingLetterData, pdfCtx);
+      case 'form_16':
+        return buildForm16PDF(employee, docData as Form16Data, pdfCtx);
+      case 'form_24q':
+        return buildForm24QPDF(docData as Form24QData, pdfCtx);
+      case 'intern_offer_letter':
+        return generateInternOfferLetterPDF(
+          employee,
+          docData as InternOfferLetterData,
+          companySettings,
+          hrSettings?.signatory_name,
+          hrSettings?.signatory_designation,
+          docMeta
+        );
+      case 'intern_experience_certificate':
+        return generateInternExperienceCertificatePDF(
+          employee,
+          docData as InternExperienceCertificateData,
+          companySettings,
+          hrSettings?.signatory_name,
+          hrSettings?.signatory_designation,
+          docMeta
+        );
+      default:
+        throw new Error(`Unsupported document type: ${docType}`);
+    }
+  };
+
+  const buildBasicCertificatePDF = (doc: any, employee: Employee, note: string): jsPDF => {
+    const pdf = new jsPDF('p', 'mm', 'a4');
+    pdf.setFont('helvetica');
+
+    let y = 20;
+    const pageWidth = pdf.internal.pageSize.getWidth();
+
+    pdf.setFontSize(16);
+    pdf.text('Document Certificate', pageWidth / 2, y, { align: 'center' });
+
+    y += 15;
+    pdf.setFontSize(11);
+    pdf.setFont('helvetica', 'bold');
+    pdf.text('Document Information', 10, y);
+
+    y += 10;
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(10);
+
+    const details = [
+      ['Document Type:', doc.document_type?.replace(/_/g, ' ').toUpperCase() || 'Unknown'],
+      ['Document Number:', doc.document_number || 'N/A'],
+      ['Document Date:', doc.document_date ? new Date(doc.document_date).toLocaleDateString('en-IN') : 'N/A'],
+      ['Employee Name:', `${employee.first_name} ${employee.last_name}`],
+      ['Employee ID:', employee.employee_number || 'N/A'],
+      ['Status:', doc.status || 'Generated'],
+      ['Generated On:', new Date(doc.created_at || Date.now()).toLocaleString('en-IN')]
+    ];
+
+    details.forEach(([label, value]) => {
+      pdf.setFont('helvetica', 'bold');
+      pdf.text(label, 10, y);
+      pdf.setFont('helvetica', 'normal');
+      pdf.text(String(value), 70, y);
+      y += 7;
+    });
+
+    y += 10;
+    pdf.setFont('helvetica', 'italic');
+    pdf.setFontSize(9);
+    pdf.text(note, 10, y, { maxWidth: 190 });
+    return pdf;
+  };
+
+  const resolveAdminDocumentPdfBlobUrl = async (doc: EmploymentDocument): Promise<string> => {
+    if (doc.storage_path) {
+      try {
+        const { data, error } = await supabase.storage
+          .from('employee-documents')
+          .download(doc.storage_path);
+        if (!error && data) {
+          return URL.createObjectURL(data);
+        }
+      } catch (storageErr) {
+        console.warn('Storage preview download failed:', storageErr);
+      }
+    }
+
+    if (doc.pdf_url) {
+      try {
+        const response = await fetch(doc.pdf_url, { cache: 'no-store' });
+        if (response.ok) {
+          const blob = await response.blob();
+          return URL.createObjectURL(blob);
+        }
+      } catch (fetchErr) {
+        console.warn('PDF URL preview fetch failed:', fetchErr);
+      }
+    }
+
+    const employee = employees.find(emp => emp.id === doc.employee_id);
+    if (!employee) {
+      throw new Error('Employee not found');
+    }
+
+    if (doc.document_type && doc.document_data) {
+      try {
+        const pdf = await generateDocumentPDFByType(doc.document_type, employee, doc.document_data, {
+          documentNumber: doc.document_number,
+          documentDate: doc.document_date,
+        });
+        return URL.createObjectURL(pdf.output('blob'));
+      } catch (regenerateErr) {
+        console.warn('PDF regeneration for preview failed:', regenerateErr);
+      }
+    }
+
+    const fallbackPdf = buildBasicCertificatePDF(
+      doc,
+      employee,
+      'Note: This is a preview of the document certificate. For the complete document, please download or regenerate.'
+    );
+    return URL.createObjectURL(fallbackPdf.output('blob'));
+  };
+
   const handlePreviewEmployeeDocument = async (doc: any) => {
     try {
       setPreviewingDoc(doc);
+
+      if (doc.document_source === 'admin_generated') {
+        const { data: fullDoc } = await supabase
+          .from('employment_documents')
+          .select('*')
+          .eq('id', doc.id)
+          .single();
+        const latestDoc = (fullDoc || doc) as EmploymentDocument;
+        const pdfUrl = await resolveAdminDocumentPdfBlobUrl(latestDoc);
+        setPreviewingDoc({
+          ...latestDoc,
+          document_source: 'admin_generated',
+          document_name: doc.document_name || doc.title || latestDoc.document_number
+        });
+        setPreviewDocUrl(pdfUrl);
+        setShowDocPreviewModal(true);
+        return;
+      }
 
       if (doc.storage_path) {
         // Employee uploaded document - get signed URL
@@ -368,126 +536,47 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
           return;
         } catch (storageErr) {
           console.warn('Storage preview failed:', storageErr);
-          // Try pdf_url as fallback
           if (doc.pdf_url) {
             setPreviewDocUrl(doc.pdf_url);
             setShowDocPreviewModal(true);
             return;
           }
-          // Continue to other options
         }
       }
-      
+
       if (doc.pdf_url) {
-        // Admin generated document with stored URL
         setPreviewDocUrl(doc.pdf_url);
         setShowDocPreviewModal(true);
         return;
       }
-      
-      // Try to regenerate PDF from document_data if available
-      if (doc.document_type && doc.document_data) {
-        const employee = employees.find(emp => emp.id === doc.employee_id);
-        if (employee) {
-          let pdf: jsPDF;
-          const docData = doc.document_data;
 
-          try {
-            // Generate PDF based on document type
-            switch (doc.document_type) {
-              case 'offer_letter':
-                pdf = await generateOfferLetterPDF(employee, docData as OfferLetterData);
-                break;
-              case 'salary_certificate':
-                pdf = await generateSalaryCertificatePDF(employee, docData as SalaryCertificateData);
-                break;
-              case 'experience_certificate':
-                pdf = await generateExperienceCertificatePDF(employee, docData as ExperienceCertificateData);
-                break;
-              case 'relieving_letter':
-                pdf = await generateRelievingLetterPDF(employee, docData as RelievingLetterData);
-                break;
-              case 'form_16':
-                pdf = await generateForm16PDF(employee, docData as Form16Data);
-                break;
-              case 'form_24q':
-                pdf = await generateForm24QPDF(docData as Form24QData);
-                break;
-              case 'intern_offer_letter':
-                pdf = await generateInternOfferLetterPDF(employee, docData as InternOfferLetterData, companySettings, hrSettings?.signatory_name, hrSettings?.signatory_designation);
-                break;
-              case 'intern_experience_certificate':
-                pdf = await generateInternExperienceCertificatePDF(employee, docData as InternExperienceCertificateData, companySettings, hrSettings?.signatory_name, hrSettings?.signatory_designation);
-                break;
-              default:
-                throw new Error(`Unsupported document type: ${doc.document_type}`);
-            }
-
-            // Create blob URL for preview
-            const pdfBlob = pdf.output('blob');
-            const pdfUrl = URL.createObjectURL(pdfBlob);
-            setPreviewDocUrl(pdfUrl);
-            setShowDocPreviewModal(true);
-            return;
-          } catch (regenerateErr) {
-            console.warn('PDF regeneration failed:', regenerateErr);
-            // Continue to basic certificate
-          }
-        }
-      }
-
-      // Final fallback: Create basic document certificate
       const employee = employees.find(emp => emp.id === doc.employee_id);
       if (!employee) {
         showError('Employee not found');
         return;
       }
 
-      const pdf = new jsPDF('p', 'mm', 'a4');
-      pdf.setFont('helvetica');
-      
-      let y = 20;
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      
-      // Title
-      pdf.setFontSize(16);
-      pdf.text('Document Certificate', pageWidth / 2, y, { align: 'center' });
-      
-      y += 15;
-      pdf.setFontSize(11);
-      pdf.setFont('helvetica', 'bold');
-      pdf.text('Document Information', 10, y);
-      
-      y += 10;
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(10);
-      
-      // Document details
-      const details = [
-        [`Document Type:`, doc.document_type?.replace(/_/g, ' ').toUpperCase() || 'Unknown'],
-        [`Document Number:`, doc.document_number || 'N/A'],
-        [`Document Date:`, doc.document_date ? new Date(doc.document_date).toLocaleDateString('en-IN') : 'N/A'],
-        [`Employee Name:`, `${employee.first_name} ${employee.last_name}`],
-        [`Employee ID:`, employee.employee_number || 'N/A'],
-        [`Status:`, doc.status || 'Generated'],
-        [`Generated On:`, new Date(doc.created_at || Date.now()).toLocaleString('en-IN')]
-      ];
-      
-      details.forEach(([label, value]) => {
-        pdf.setFont('helvetica', 'bold');
-        pdf.text(label, 10, y);
-        pdf.setFont('helvetica', 'normal');
-        pdf.text(String(value), 70, y);
-        y += 7;
-      });
-      
-      y += 10;
-      pdf.setFont('helvetica', 'italic');
-      pdf.setFontSize(9);
-      pdf.text('Note: This is a preview of the document certificate. For the complete document, please download or regenerate.', 10, y, { maxWidth: 190 });
+      if (doc.document_type && doc.document_data) {
+        try {
+          const pdf = await generateDocumentPDFByType(doc.document_type, employee, doc.document_data, {
+            documentNumber: doc.document_number,
+            documentDate: doc.document_date,
+          });
+          const pdfUrl = URL.createObjectURL(pdf.output('blob'));
+          setPreviewDocUrl(pdfUrl);
+          setShowDocPreviewModal(true);
+          return;
+        } catch (regenerateErr) {
+          console.warn('PDF regeneration failed:', regenerateErr);
+        }
+      }
 
-      const pdfBlob = pdf.output('blob');
-      const pdfUrl = URL.createObjectURL(pdfBlob);
+      const pdf = buildBasicCertificatePDF(
+        doc,
+        employee,
+        'Note: This is a preview of the document certificate. For the complete document, please download or regenerate.'
+      );
+      const pdfUrl = URL.createObjectURL(pdf.output('blob'));
       setPreviewDocUrl(pdfUrl);
       setShowDocPreviewModal(true);
     } catch (err) {
@@ -683,1307 +772,6 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
     });
   };
 
-  const generateOfferLetterPDF = async (employee: Employee, data: OfferLetterData) => {
-    const pdf = new jsPDF('p', 'mm', 'a4');
-    pdf.setFont('helvetica');
-    
-    const dimensions = PDFBrandingUtils.getStandardDimensions();
-    const pageHeight = pdf.internal.pageSize.getHeight();
-    const pageWidth = pdf.internal.pageSize.getWidth();
-    const companyName = companySettings?.company_name || 'Kdadks';
-    
-    // Constants for consistent formatting
-    const FONT_SIZE = {
-      title: 12,
-      heading: 10,
-      body: 10,
-      small: 9
-    };
-    const LINE_HEIGHT = 5;
-    const SECTION_GAP = 8;
-    const PARAGRAPH_GAP = 6;
-
-    // Ensure salary_breakdown is populated
-    if (!data.salary_breakdown) {
-      data.salary_breakdown = {
-        basic: employee.basic_salary,
-        hra: employee.hra || 0,
-        special_allowance: employee.special_allowance || 0,
-        other_allowances: employee.other_allowances || 0,
-        gross_salary: employee.gross_salary
-      };
-    }
-
-    // Ensure annual_ctc is set
-    if (!data.annual_ctc) {
-      data.annual_ctc = employee.gross_salary * 12;
-    }
-
-    // Apply branding (header/footer images) - same as Invoice
-    let contentStartY = dimensions.topMargin;
-    let contentEndY = pageHeight - dimensions.bottomMargin;
-    
-    if (companySettings) {
-      const brandingResult = await PDFBrandingUtils.applyBranding(pdf, companySettings, dimensions);
-      contentStartY = brandingResult.contentStartY;
-      contentEndY = brandingResult.contentEndY;
-    }
-
-    let currentY = contentStartY;
-    let currentPage = 1;
-
-    // Helper function to add new page with branding
-    const addNewPageWithBranding = async () => {
-      pdf.addPage();
-      currentPage++;
-      
-      // Re-apply branding to new page
-      if (companySettings) {
-        const brandingResult = await PDFBrandingUtils.applyBranding(pdf, companySettings, dimensions);
-        contentStartY = brandingResult.contentStartY;
-        contentEndY = brandingResult.contentEndY;
-      }
-      
-      currentY = contentStartY;
-    };
-
-    // Helper function to check if new page is needed
-    const checkPageBreak = async (spaceNeeded: number): Promise<boolean> => {
-      if (currentY + spaceNeeded > contentEndY) {
-        await addNewPageWithBranding();
-        return true;
-      }
-      return false;
-    };
-
-    // Helper function to write wrapped text
-    const writeWrappedText = async (text: string, indent: number = 0) => {
-      const maxWidth = dimensions.rightMargin - dimensions.leftMargin - indent;
-      const lines = pdf.splitTextToSize(text, maxWidth);
-      for (const line of lines) {
-        await checkPageBreak(LINE_HEIGHT + 2);
-        pdf.text(line, dimensions.leftMargin + indent, currentY);
-        currentY += LINE_HEIGHT;
-      }
-    };
-
-    // Helper function to write section heading
-    const writeSectionHeading = async (heading: string) => {
-      await checkPageBreak(15);
-      pdf.setFontSize(FONT_SIZE.heading);
-      pdf.setFont('helvetica', 'bold');
-      pdf.text(heading, dimensions.leftMargin, currentY);
-      currentY += SECTION_GAP;
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(FONT_SIZE.body);
-    };
-
-    // Helper function to write bullet point
-    const writeBulletPoint = async (text: string) => {
-      await checkPageBreak(LINE_HEIGHT + 2);
-      pdf.text('•', dimensions.leftMargin + 3, currentY);
-      const maxWidth = dimensions.rightMargin - dimensions.leftMargin - 10;
-      const lines = pdf.splitTextToSize(text, maxWidth);
-      for (let i = 0; i < lines.length; i++) {
-        if (i > 0) {
-          await checkPageBreak(LINE_HEIGHT + 2);
-        }
-        pdf.text(lines[i], dimensions.leftMargin + 8, currentY);
-        if (i < lines.length - 1) {
-          currentY += LINE_HEIGHT;
-        }
-      }
-      currentY += LINE_HEIGHT;
-    };
-
-    // === PDF CONTENT START ===
-
-    // Company Name Header (if no header image)
-    if (!companySettings?.header_image_data) {
-      pdf.setFontSize(14);
-      pdf.setFont('helvetica', 'bold');
-      pdf.text(companyName, dimensions.leftMargin, currentY);
-      currentY += 12;
-    }
-
-    // Date
-    pdf.setFontSize(FONT_SIZE.body);
-    pdf.setFont('helvetica', 'normal');
-    const offerDate = data.offer_date ? new Date(data.offer_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' }) : new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
-    pdf.text(`Date: ${offerDate}`, dimensions.leftMargin, currentY);
-    currentY += 10;
-
-    // To section
-    pdf.text('To,', dimensions.leftMargin, currentY);
-    currentY += LINE_HEIGHT;
-    pdf.setFont('helvetica', 'bold');
-    pdf.text(employee.full_name, dimensions.leftMargin, currentY);
-    currentY += LINE_HEIGHT;
-    pdf.setFont('helvetica', 'normal');
-
-    // Candidate Address (use provided multiline address or employee address)
-    const rawAddress = data.candidate_address || [
-      employee.address_line1,
-      employee.address_line2,
-      [employee.city, employee.state, employee.postal_code].filter(Boolean).join(', '),
-      employee.country
-    ].filter(Boolean).join('\n');
-
-    if (rawAddress) {
-      const addressLines = rawAddress.split('\n');
-      for (const line of addressLines) {
-        if (line.trim()) {
-          const splitLines = pdf.splitTextToSize(line.trim(), dimensions.rightMargin - dimensions.leftMargin);
-          for (const sLine of splitLines) {
-            pdf.text(sLine, dimensions.leftMargin, currentY);
-            currentY += LINE_HEIGHT;
-          }
-        }
-      }
-    }
-    currentY += PARAGRAPH_GAP;
-
-    // Subject Line
-    pdf.setFont('helvetica', 'bold');
-    pdf.text(`Subject: Offer of Employment – ${data.position || employee.designation}`, dimensions.leftMargin, currentY);
-    currentY += 10;
-
-    // Salutation
-    pdf.setFont('helvetica', 'normal');
-    pdf.text(`Dear ${employee.full_name},`, dimensions.leftMargin, currentY);
-    currentY += SECTION_GAP;
-
-    // Opening Paragraph
-    const openingText = `We are pleased to offer you the position of ${data.position || employee.designation} at ${companyName}, based on our discussions and evaluation of your profile. We are confident that your skills and experience will be a valuable addition to our organization.`;
-    await writeWrappedText(openingText);
-    currentY += SECTION_GAP;
-
-    // 1. Position Details
-    await writeSectionHeading('1. Position Details');
-    
-    const locTypeStr = data.work_location_type ? (data.work_location_type.charAt(0).toUpperCase() + data.work_location_type.slice(1)) : 'Onsite';
-
-    const writePositionDetailRow = async (label: string, value: string) => {
-      if (!value) return;
-      await checkPageBreak(LINE_HEIGHT + 2);
-      pdf.setFont('helvetica', 'bold');
-      pdf.text(`${label}: `, dimensions.leftMargin, currentY);
-      const labelWidth = pdf.getTextWidth(`${label}: `);
-      pdf.setFont('helvetica', 'normal');
-
-      // Handle multiline value string (e.g. work location multiline address)
-      const valLines = value.split('\n');
-      for (let i = 0; i < valLines.length; i++) {
-        const lineStr = valLines[i].trim();
-        if (!lineStr) continue;
-        const indentX = i === 0 ? labelWidth : 0;
-        const startX = dimensions.leftMargin + indentX;
-        const splitLines = pdf.splitTextToSize(lineStr, dimensions.rightMargin - startX);
-        for (let j = 0; j < splitLines.length; j++) {
-          await checkPageBreak(LINE_HEIGHT + 2);
-          const posX = (i === 0 && j === 0) ? (dimensions.leftMargin + labelWidth) : (dimensions.leftMargin + 20);
-          pdf.text(splitLines[j], posX, currentY);
-          currentY += LINE_HEIGHT;
-        }
-      }
-      currentY += 2;
-    };
-
-    await writePositionDetailRow('Job Title', data.position || employee.designation);
-    await writePositionDetailRow('Department', data.department || employee.department || 'Administration');
-    await writePositionDetailRow('Reporting To', data.reporting_to || '[Manager/Designation]');
-    await writePositionDetailRow('Employment Type', data.employment_type || (employee.employment_type === 'full-time' ? 'Full-time' : employee.employment_type));
-    await writePositionDetailRow('Date of Joining', new Date(data.joining_date || employee.date_of_joining).toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' }));
-    await writePositionDetailRow('Work Location Type', locTypeStr);
-    if (data.work_location_type !== 'remote' && data.work_location) {
-      await writePositionDetailRow('Work Location Address', data.work_location);
-    }
-    currentY += SECTION_GAP - PARAGRAPH_GAP;
-
-    // 2. Roles and Responsibilities
-    await writeSectionHeading('2. Roles and Responsibilities');
-    
-    if (data.roles_responsibilities) {
-      // Split by newlines to handle multi-line input
-      const responsibilities = data.roles_responsibilities.split('\n').filter(r => r.trim());
-      pdf.text('Your primary responsibilities will include, but are not limited to:', dimensions.leftMargin, currentY);
-      currentY += PARAGRAPH_GAP;
-      
-      for (const resp of responsibilities) {
-        await writeBulletPoint(resp.trim());
-      }
-    } else {
-      // Default responsibilities
-      const defaultResponsibilities = [
-        'Managing day-to-day administrative operations',
-        'Handling correspondence, documentation, and record-keeping',
-        'Coordinating with internal teams and external vendors',
-        'Maintaining office supplies and inventory',
-        'Supporting HR and accounts-related administrative tasks',
-        'Any other duties assigned by management from time to time'
-      ];
-      
-      pdf.text('Your primary responsibilities will include, but are not limited to:', dimensions.leftMargin, currentY);
-      currentY += PARAGRAPH_GAP;
-      
-      for (const resp of defaultResponsibilities) {
-        await writeBulletPoint(resp);
-      }
-    }
-    currentY += SECTION_GAP - LINE_HEIGHT;
-
-    // 3. Compensation and Benefits (Tabular Format)
-    await writeSectionHeading('3. Compensation and Benefits');
-    
-    const curr = employee.currency_code || 'INR';
-    const grossVal = data.salary_breakdown?.gross_salary || employee.gross_salary || 0;
-    const ctcVal = data.annual_ctc || grossVal * 12;
-
-    // PDF Table for Salary Breakdown
-    const tableLeft = dimensions.leftMargin;
-    const tableRight = dimensions.rightMargin;
-    const tableWidth = tableRight - tableLeft;
-    
-    const colWidths = [85, 40, 45]; // Component (85mm), Monthly (40mm), Annual (45mm)
-    const colX = [
-      tableLeft,
-      tableLeft + colWidths[0],
-      tableLeft + colWidths[0] + colWidths[1],
-    ];
-
-    const drawRow = async (cols: [string, string, string], isHeader = false, isHighlight = false) => {
-      const rowHeight = 7.5;
-      await checkPageBreak(rowHeight + 2);
-
-      if (isHeader) {
-        pdf.setFillColor(30, 41, 59); // Slate-800 header fill
-        pdf.rect(tableLeft, currentY, tableWidth, rowHeight, 'F');
-        pdf.setTextColor(255, 255, 255);
-        pdf.setFont('helvetica', 'bold');
-      } else if (isHighlight) {
-        pdf.setFillColor(241, 245, 249); // Slate-100 summary fill
-        pdf.rect(tableLeft, currentY, tableWidth, rowHeight, 'F');
-        pdf.setTextColor(15, 23, 42);
-        pdf.setFont('helvetica', 'bold');
-      } else {
-        pdf.setTextColor(30, 41, 59);
-        pdf.setFont('helvetica', 'normal');
-      }
-
-      pdf.setDrawColor(226, 232, 240); // Grid border line
-      pdf.setLineWidth(0.3);
-      pdf.rect(tableLeft, currentY, tableWidth, rowHeight, 'S');
-
-      const textY = currentY + 5;
-      pdf.setFontSize(FONT_SIZE.small);
-
-      // Col 0 (Component Label)
-      pdf.text(cols[0], colX[0] + 3, textY, { maxWidth: colWidths[0] - 6 });
-      // Col 1 (Monthly Amount)
-      pdf.text(cols[1], colX[1] + colWidths[1] - 3, textY, { align: 'right' });
-      // Col 2 (Annual Amount)
-      pdf.text(cols[2], colX[2] + colWidths[2] - 3, textY, { align: 'right' });
-
-      pdf.setTextColor(0, 0, 0);
-      currentY += rowHeight;
-    };
-
-    // Draw Table Header
-    await drawRow(['Salary Component / Benefit Item', `Monthly (${curr})`, `Annual (${curr})`], true);
-
-    const b = data.salary_breakdown || {
-      basic: employee.basic_salary,
-      hra: employee.hra || 0,
-      special_allowance: employee.special_allowance || 0,
-      other_allowances: employee.other_allowances || 0,
-      gross_salary: grossVal
-    };
-
-    if (b.basic) {
-      await drawRow(['Basic Salary', b.basic.toLocaleString(), (b.basic * 12).toLocaleString()]);
-    }
-    if (b.hra) {
-      await drawRow(['House Rent Allowance (HRA)', b.hra.toLocaleString(), (b.hra * 12).toLocaleString()]);
-    }
-    if (b.special_allowance) {
-      await drawRow(['Special Allowance', b.special_allowance.toLocaleString(), (b.special_allowance * 12).toLocaleString()]);
-    }
-    if (b.other_allowances) {
-      await drawRow(['Other Allowances', b.other_allowances.toLocaleString(), (b.other_allowances * 12).toLocaleString()]);
-    }
-
-    // Total Monthly Gross and Annual CTC Rows
-    await drawRow(['Total Gross Monthly Salary', grossVal.toLocaleString(), (grossVal * 12).toLocaleString()], false, true);
-    await drawRow(['Annual Cost to Company (CTC)', '—', ctcVal.toLocaleString()], false, true);
-
-    currentY += PARAGRAPH_GAP;
-
-    // Salary Payment Note
-    const salaryNote = data.salary_payment_note || "Salary will be paid as per the company's payroll cycle and applicable statutory deductions.";
-    await writeWrappedText(salaryNote);
-    currentY += 3;
-
-    // Statutory & Entity Employee Benefits List
-    const rawBenefits = data.benefits;
-    const benefitsList = Array.isArray(rawBenefits)
-      ? rawBenefits
-      : (typeof rawBenefits === 'string' ? (rawBenefits as string).split('\n').filter(b => b.trim()) : []);
-
-    if (benefitsList.length > 0) {
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(FONT_SIZE.heading);
-      pdf.text('Statutory & Standard Employee Benefits:', dimensions.leftMargin, currentY);
-      currentY += PARAGRAPH_GAP;
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(FONT_SIZE.body);
-      for (const benefit of benefitsList) {
-        if (benefit.trim()) {
-          await writeBulletPoint(benefit.trim());
-        }
-      }
-    }
-    
-    const benefitsNote = data.benefits_note || 'You will be entitled to benefits and facilities as per company policy, which may be revised from time to time.';
-    await writeWrappedText(benefitsNote);
-    currentY += SECTION_GAP;
-
-    // 4. Working Hours
-    await writeSectionHeading('4. Working Hours');
-    
-    const workStart = data.working_hours_start || '9:30 AM';
-    const workEnd = data.working_hours_end || '6:30 PM';
-    const workDays = data.working_days || 'Monday to Saturday';
-    
-    pdf.text(`Working hours will be ${workStart} to ${workEnd}, ${workDays}.`, dimensions.leftMargin, currentY);
-    currentY += PARAGRAPH_GAP;
-    
-    const additionalHoursNote = data.additional_hours_note || 'You may be required to work additional hours based on business requirements.';
-    pdf.text(additionalHoursNote, dimensions.leftMargin, currentY);
-    currentY += SECTION_GAP;
-
-    // 5. Probation
-    await writeSectionHeading('5. Probation');
-    
-    const probationMonths = data.probation_period || 3;
-    pdf.text(`You will be on probation for a period of ${probationMonths} months from your date of joining.`, dimensions.leftMargin, currentY);
-    currentY += PARAGRAPH_GAP;
-    
-    const probationNote = data.probation_note || 'During the probation period, your performance will be reviewed, and upon successful completion, your employment will be confirmed in writing.';
-    await writeWrappedText(probationNote);
-    currentY += SECTION_GAP;
-
-    // 6. Leave and Holidays
-    await writeSectionHeading('6. Leave and Holidays');
-    
-    const leaveNote = data.leave_policy_note || "Leave and holidays will be governed by the company's leave policy applicable at the time of employment.";
-    await writeWrappedText(leaveNote);
-    currentY += SECTION_GAP;
-
-    // 7. Confidentiality
-    await writeSectionHeading('7. Confidentiality');
-    
-    const confidentialityNote = data.confidentiality_note || 'You are required to maintain strict confidentiality of all company information, data, and records during and after your employment with the company.';
-    await writeWrappedText(confidentialityNote);
-    currentY += SECTION_GAP;
-
-    // 8. Termination
-    await writeSectionHeading('8. Termination');
-    
-    const noticeDays = data.notice_period || 30;
-    const terminationNote = data.termination_note || `Either party may terminate this employment by providing ${noticeDays} days' notice or salary in lieu thereof, as per company policy.`;
-    await writeWrappedText(terminationNote);
-    currentY += SECTION_GAP;
-
-    // 9. Intellectual Property Assignment
-    if (data.ip_clause_text) {
-      await writeSectionHeading('9. Intellectual Property Assignment');
-      await writeWrappedText(data.ip_clause_text);
-      currentY += SECTION_GAP;
-    }
-
-    // 10. Company Property and Assets Return
-    if (data.asset_clause_text) {
-      await writeSectionHeading('10. Company Assets & Return');
-      await writeWrappedText(data.asset_clause_text);
-      currentY += SECTION_GAP;
-    }
-
-    // 11. Acceptance of Offer
-    await writeSectionHeading('11. Acceptance of Offer');
-    
-    const acceptanceNote = 'Please sign and return a copy of this letter as a token of your acceptance of the offer and the terms and conditions mentioned herein.';
-    await writeWrappedText(acceptanceNote);
-    currentY += SECTION_GAP;
-
-    // Additional Terms and Conditions (if provided)
-    if (data.terms_and_conditions) {
-      await writeSectionHeading('Additional Terms and Conditions');
-      await writeWrappedText(data.terms_and_conditions);
-      currentY += SECTION_GAP;
-    }
-
-    // Additional Information (if provided)
-    if (data.other_details) {
-      await writeSectionHeading('Additional Information');
-      await writeWrappedText(data.other_details);
-      currentY += SECTION_GAP;
-    }
-
-    // Closing
-    await checkPageBreak(50);
-    currentY += 5;
-    pdf.text(`We welcome you to ${companyName} and look forward to a successful association.`, dimensions.leftMargin, currentY);
-    currentY += SECTION_GAP;
-    
-    pdf.text('Warm regards,', dimensions.leftMargin, currentY);
-    currentY += SECTION_GAP;
-
-    // Company Signature Block
-    pdf.setFont('helvetica', 'bold');
-    pdf.text(`For ${companyName}`, dimensions.leftMargin, currentY);
-    currentY += 12;
-
-    const signatoryName = data.signatory_name || hrSettings?.signatory_name || '[Authorized Signatory Name]';
-    const signatoryDesignation = data.signatory_designation || hrSettings?.signatory_designation || '[Designation]';
-    const signatoryContact = data.signatory_contact || (companySettings?.phone ? `Contact: ${companySettings.phone}` : '[Contact Details]');
-
-    pdf.text(signatoryName, dimensions.leftMargin, currentY);
-    currentY += LINE_HEIGHT;
-    pdf.setFont('helvetica', 'normal');
-    pdf.text(signatoryDesignation, dimensions.leftMargin, currentY);
-    currentY += LINE_HEIGHT;
-    pdf.text(signatoryContact, dimensions.leftMargin, currentY);
-    currentY += 15;
-
-    // Acceptance Section (on same page or new page if needed)
-    if (data.acceptance_section !== false) {
-      await checkPageBreak(60);
-      
-      // Separator line
-      pdf.setDrawColor(200, 200, 200);
-      pdf.line(dimensions.leftMargin, currentY, dimensions.rightMargin, currentY);
-      currentY += 10;
-      
-      pdf.setFont('helvetica', 'bold');
-      pdf.text('Acceptance by Candidate', dimensions.leftMargin, currentY);
-      currentY += SECTION_GAP;
-      
-      pdf.setFont('helvetica', 'normal');
-      const acceptanceText = `I, ${employee.full_name}, accept the offer of employment with ${companyName} on the terms and conditions mentioned above.`;
-      await writeWrappedText(acceptanceText);
-      currentY += 15;
-      
-      pdf.text('Signature: _______________________', dimensions.leftMargin, currentY);
-      currentY += SECTION_GAP;
-      pdf.text('Date: ____________________________', dimensions.leftMargin, currentY);
-    }
-
-    return pdf;
-  };
-
-  const generateSalaryCertificatePDF = async (employee: Employee, data: SalaryCertificateData) => {
-    const pdf = new jsPDF('p', 'mm', 'a4');
-    const dimensions = PDFBrandingUtils.getStandardDimensions();
-
-    const FONT_SIZE = { title: 16, heading: 11, body: 10, small: 9 };
-    const pageHeight = pdf.internal.pageSize.getHeight();
-    const contentEndY = pageHeight - dimensions.bottomMargin;
-
-    let currentY = dimensions.topMargin;
-
-    const checkPageBreak = async (requiredSpace: number) => {
-      if (currentY + requiredSpace > contentEndY) {
-        pdf.addPage();
-        if (companySettings) {
-          const br = await PDFBrandingUtils.applyBranding(pdf, companySettings, dimensions);
-          currentY = br.contentStartY;
-        } else {
-          currentY = dimensions.topMargin;
-        }
-      }
-    };
-
-    // Ensure salary_breakdown is populated
-    if (!data.salary_breakdown) {
-      data.salary_breakdown = {
-        basic: employee.basic_salary,
-        hra: employee.hra || 0,
-        special_allowance: employee.special_allowance || 0,
-        other_allowances: employee.other_allowances || 0,
-        gross_monthly: employee.gross_salary
-      };
-    }
-
-    // Ensure annual_gross is set
-    if (!data.annual_gross) {
-      data.annual_gross = employee.gross_salary * 12;
-    }
-
-    // Apply branding
-    if (companySettings) {
-      const brandingResult = await PDFBrandingUtils.applyBranding(pdf, companySettings, dimensions);
-      currentY = brandingResult.contentStartY;
-    }
-
-    const contentWidth = dimensions.rightMargin - dimensions.leftMargin;
-    const companyName = companySettings?.company_name || 'our organization';
-
-    // Document title
-    pdf.setFontSize(16);
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('SALARY CERTIFICATE', dimensions.leftMargin, currentY);
-    currentY += 12;
-
-    // Date (right-aligned)
-    pdf.setFontSize(10);
-    pdf.setFont('helvetica', 'normal');
-    pdf.text(`Date: ${new Date().toLocaleDateString('en-GB')}`, dimensions.rightMargin, currentY, { align: 'right' });
-    currentY += 14;
-
-    // TO WHOM IT MAY CONCERN
-    await checkPageBreak(12);
-    pdf.setFontSize(11);
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('TO WHOM IT MAY CONCERN', dimensions.leftMargin, currentY);
-    currentY += 10;
-
-    // Main Certificate Body Paragraph (Full printable width)
-    pdf.setFontSize(10);
-    pdf.setFont('helvetica', 'normal');
-    const certIntro = `This is to certify that ${employee.full_name} (Employee No: ${employee.employee_number}) is a full-time employee with ${companyName}, currently serving in the capacity of ${employee.designation}${employee.department ? ' in the ' + employee.department + ' department' : ''}. ${employee.first_name} joined the organization on ${new Date(employee.date_of_joining).toLocaleDateString('en-GB')} and is receiving regular monthly compensation as detailed below.`;
-
-    const introLines = pdf.splitTextToSize(certIntro, contentWidth);
-    await checkPageBreak(introLines.length * 6 + 10);
-    pdf.text(introLines, dimensions.leftMargin, currentY);
-    currentY += introLines.length * 6 + 10;
-
-    // Salary details in clean table format
-    await checkPageBreak(15);
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(FONT_SIZE.heading);
-    pdf.text(`Salary Details (${data.period_from || 'Current'} to ${data.period_to || 'Present'}):`, dimensions.leftMargin, currentY);
-    currentY += 8;
-
-    const currSymbol = employee.currency_code || 'INR';
-
-    const tableLeft = dimensions.leftMargin;
-    const tableRight = dimensions.rightMargin;
-    const tableWidth = tableRight - tableLeft;
-    
-    const colWidths = [85, 40, 45]; // Component (85mm), Monthly (40mm), Annual (45mm)
-    const colX = [
-      tableLeft,
-      tableLeft + colWidths[0],
-      tableLeft + colWidths[0] + colWidths[1],
-    ];
-
-    const drawRow = async (cols: [string, string, string], isHeader = false, isHighlight = false) => {
-      const rowHeight = 7.5;
-      await checkPageBreak(rowHeight + 2);
-
-      if (isHeader) {
-        pdf.setFillColor(30, 41, 59); // Slate-800 header fill
-        pdf.rect(tableLeft, currentY, tableWidth, rowHeight, 'F');
-        pdf.setTextColor(255, 255, 255);
-        pdf.setFont('helvetica', 'bold');
-      } else if (isHighlight) {
-        pdf.setFillColor(241, 245, 249); // Slate-100 summary fill
-        pdf.rect(tableLeft, currentY, tableWidth, rowHeight, 'F');
-        pdf.setTextColor(15, 23, 42);
-        pdf.setFont('helvetica', 'bold');
-      } else {
-        pdf.setTextColor(30, 41, 59);
-        pdf.setFont('helvetica', 'normal');
-      }
-
-      pdf.setDrawColor(226, 232, 240); // Grid border line
-      pdf.setLineWidth(0.3);
-      pdf.rect(tableLeft, currentY, tableWidth, rowHeight, 'S');
-
-      const textY = currentY + 5;
-      pdf.setFontSize(FONT_SIZE.small);
-
-      // Col 0 (Component Label)
-      pdf.text(cols[0], colX[0] + 3, textY, { maxWidth: colWidths[0] - 6 });
-      // Col 1 (Monthly Amount)
-      pdf.text(cols[1], colX[1] + colWidths[1] - 3, textY, { align: 'right' });
-      // Col 2 (Annual Amount)
-      pdf.text(cols[2], colX[2] + colWidths[2] - 3, textY, { align: 'right' });
-
-      pdf.setTextColor(0, 0, 0);
-      currentY += rowHeight;
-    };
-
-    // Draw Table Header
-    await drawRow(['Salary Component', `Monthly (${currSymbol})`, `Annual (${currSymbol})`], true);
-
-    const b = data.salary_breakdown;
-    if (b.basic) {
-      await drawRow(['Basic Salary', b.basic.toLocaleString(), (b.basic * 12).toLocaleString()]);
-    }
-    if (b.hra) {
-      await drawRow(['House Rent Allowance (HRA)', b.hra.toLocaleString(), (b.hra * 12).toLocaleString()]);
-    }
-    if (b.special_allowance) {
-      await drawRow(['Special Allowance', b.special_allowance.toLocaleString(), (b.special_allowance * 12).toLocaleString()]);
-    }
-    if (b.other_allowances > 0) {
-      await drawRow(['Other Allowances', b.other_allowances.toLocaleString(), (b.other_allowances * 12).toLocaleString()]);
-    }
-
-    // Highlight row: Total Gross Monthly Salary & Annual Gross Salary
-    const grossVal = b.gross_monthly || employee.gross_salary;
-    const annualVal = data.annual_gross || (grossVal * 12);
-    await drawRow(['Gross Monthly Salary', grossVal.toLocaleString(), (grossVal * 12).toLocaleString()], false, true);
-    await drawRow(['Annual Gross Salary (CTC)', '—', annualVal.toLocaleString()], false, true);
-
-    currentY += 10;
-
-    // Purpose
-    if (data.purpose) {
-      await checkPageBreak(12);
-      pdf.setFont('helvetica', 'normal');
-      const purposeLines = pdf.splitTextToSize(`Purpose of Issue: ${data.purpose}`, contentWidth);
-      pdf.text(purposeLines, dimensions.leftMargin, currentY);
-      currentY += purposeLines.length * 6 + 6;
-    }
-
-    // Closing
-    await checkPageBreak(25);
-    pdf.setFont('helvetica', 'normal');
-    const closingLines = pdf.splitTextToSize('This salary certificate is issued upon official request of the employee for verification, banking, or official record purposes.', contentWidth);
-    pdf.text(closingLines, dimensions.leftMargin, currentY);
-    currentY += closingLines.length * 6 + 12;
-
-    pdf.text('Sincerely,', dimensions.leftMargin, currentY);
-    currentY += 15;
-
-    const signatoryName = (data as any).signatory_name || hrSettings?.signatory_name;
-    const signatoryDesignation = (data as any).signatory_designation || hrSettings?.signatory_designation;
-
-    if (signatoryName) {
-      pdf.setFont('helvetica', 'bold');
-      pdf.text(signatoryName, dimensions.leftMargin, currentY);
-      currentY += 5;
-      if (signatoryDesignation) {
-        pdf.setFont('helvetica', 'normal');
-        pdf.text(signatoryDesignation, dimensions.leftMargin, currentY);
-      }
-    }
-
-    return pdf;
-  };
-
-  const generateForm16PDF = async (employee: Employee, data: Form16Data) => {
-    const pdf = new jsPDF('p', 'mm', 'a4');
-    const dimensions = PDFBrandingUtils.getStandardDimensions();
-
-    const pageHeight = pdf.internal.pageSize.getHeight();
-    const contentEndY = pageHeight - dimensions.bottomMargin;
-
-    let currentY = dimensions.topMargin;
-
-    const checkPageBreak = async (requiredSpace: number) => {
-      if (currentY + requiredSpace > contentEndY) {
-        pdf.addPage();
-        if (companySettings) {
-          const br = await PDFBrandingUtils.applyBranding(pdf, companySettings, dimensions);
-          currentY = br.contentStartY;
-        } else {
-          currentY = dimensions.topMargin;
-        }
-      }
-    };
-
-    if (companySettings) {
-      const br = await PDFBrandingUtils.applyBranding(pdf, companySettings, dimensions);
-      currentY = br.contentStartY;
-    }
-
-    // Form 16 Header
-    pdf.setFontSize(14);
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('FORM 16', pdf.internal.pageSize.getWidth() / 2, currentY, { align: 'center' });
-    currentY += 7;
-    pdf.setFontSize(10);
-    pdf.text('[See rule 31(1)(a)]', pdf.internal.pageSize.getWidth() / 2, currentY, { align: 'center' });
-    currentY += 6;
-    pdf.text('Certificate under section 203 of the Income-tax Act, 1961', pdf.internal.pageSize.getWidth() / 2, currentY, { align: 'center' });
-    currentY += 6;
-    pdf.text('for tax deducted at source on salary', pdf.internal.pageSize.getWidth() / 2, currentY, { align: 'center' });
-    currentY += 12;
-
-    // Financial Year
-    pdf.setFont('helvetica', 'normal');
-    pdf.text(`Financial Year: ${data.financial_year}`, dimensions.leftMargin, currentY);
-    currentY += 12;
-
-    // Part A - Details of Employee and Employer
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('PART A - EMPLOYER & EMPLOYEE DETAILS', dimensions.leftMargin, currentY);
-    currentY += 8;
-
-    pdf.setFont('helvetica', 'normal');
-    pdf.text(`1. Employer Name: ${data.employer.name}`, dimensions.leftMargin, currentY);
-    currentY += 5;
-    pdf.text(`   Address: ${data.employer.address}`, dimensions.leftMargin, currentY);
-    currentY += 5;
-    pdf.text(`   TAN: ${data.employer.tan}  |  PAN: ${data.employer.pan}`, dimensions.leftMargin, currentY);
-    currentY += 8;
-
-    pdf.text(`2. Employee Name: ${data.employee.name}`, dimensions.leftMargin, currentY);
-    currentY += 5;
-    pdf.text(`   Address: ${data.employee.address}`, dimensions.leftMargin, currentY);
-    currentY += 5;
-    pdf.text(`   PAN: ${data.employee.pan}`, dimensions.leftMargin, currentY);
-    currentY += 12;
-
-    // Part B - Details of Salary Paid and Tax Deducted (PDF Table Format)
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('PART B - DETAILS OF SALARY PAID & TAX DEDUCTED', dimensions.leftMargin, currentY);
-    currentY += 8;
-
-    const tableLeft = dimensions.leftMargin;
-    const tableRight = dimensions.rightMargin;
-    const tableWidth = tableRight - tableLeft;
-    const colWidths = [120, 50]; // Particulars (120mm), Amount (50mm)
-
-    const drawForm16Row = async (label: string, value: string, isHeader = false, isHighlight = false) => {
-      const rowHeight = 7;
-      await checkPageBreak(rowHeight + 2);
-
-      if (isHeader) {
-        pdf.setFillColor(30, 41, 59); // Slate-800
-        pdf.rect(tableLeft, currentY, tableWidth, rowHeight, 'F');
-        pdf.setTextColor(255, 255, 255);
-        pdf.setFont('helvetica', 'bold');
-      } else if (isHighlight) {
-        pdf.setFillColor(241, 245, 249); // Slate-100
-        pdf.rect(tableLeft, currentY, tableWidth, rowHeight, 'F');
-        pdf.setTextColor(15, 23, 42);
-        pdf.setFont('helvetica', 'bold');
-      } else {
-        pdf.setTextColor(30, 41, 59);
-        pdf.setFont('helvetica', 'normal');
-      }
-
-      pdf.setDrawColor(226, 232, 240);
-      pdf.setLineWidth(0.3);
-      pdf.rect(tableLeft, currentY, tableWidth, rowHeight, 'S');
-
-      const textY = currentY + 4.8;
-      pdf.setFontSize(9);
-      pdf.text(label, tableLeft + 3, textY, { maxWidth: colWidths[0] - 6 });
-      if (value) {
-        pdf.text(value, tableLeft + colWidths[0] + colWidths[1] - 3, textY, { align: 'right' });
-      }
-      pdf.setTextColor(0, 0, 0);
-      currentY += rowHeight;
-    };
-
-    const curr = employee.currency_code || 'INR';
-
-    await drawForm16Row('Particulars / Income Component', `Amount (${curr})`, true);
-
-    await drawForm16Row('1. Gross Salary u/s 17(1)', `₹${data.salary_details.gross_salary.toLocaleString('en-IN')}`);
-    await drawForm16Row('2. Allowances exempt u/s 10', `₹${data.salary_details.allowances.toLocaleString('en-IN')}`);
-    await drawForm16Row('3. Value of Perquisites u/s 17(2)', `₹${data.salary_details.perquisites.toLocaleString('en-IN')}`);
-    await drawForm16Row('4. Profits in lieu of salary u/s 17(3)', `₹${data.salary_details.profits_in_lieu.toLocaleString('en-IN')}`);
-
-    await drawForm16Row('Less: Deductions under Section 16', '', false, true);
-    await drawForm16Row('  (a) Standard Deduction u/s 16(ia)', `₹${data.deductions.standard_deduction.toLocaleString('en-IN')}`);
-    await drawForm16Row('  (b) Entertainment Allowance u/s 16(ii)', `₹${data.deductions.entertainment_allowance.toLocaleString('en-IN')}`);
-    await drawForm16Row('  (c) Professional Tax u/s 16(iii)', `₹${data.deductions.professional_tax.toLocaleString('en-IN')}`);
-
-    await drawForm16Row('5. Income Chargeable under "Salaries"', `₹${data.income_chargeable.toLocaleString('en-IN')}`, false, true);
-
-    await drawForm16Row('Deductions under Chapter VI-A', '', false, true);
-    await drawForm16Row('  (a) Section 80C (PF/ELSS/LIC)', `₹${data.chapter_vi_deductions.section_80c.toLocaleString('en-IN')}`);
-    await drawForm16Row('  (b) Section 80D (Health Insurance)', `₹${data.chapter_vi_deductions.section_80d.toLocaleString('en-IN')}`);
-    await drawForm16Row('  (c) Other Chapter VI-A Deductions', `₹${data.chapter_vi_deductions.other.toLocaleString('en-IN')}`);
-
-    await drawForm16Row('6. Total Taxable Income', `₹${data.income_chargeable.toLocaleString('en-IN')}`, false, true);
-    await drawForm16Row('7. Tax Computed on Total Income', `₹${data.tax_computed.toLocaleString('en-IN')}`);
-    await drawForm16Row('8. Less: Relief under Section 89', `₹${data.relief_under_89.toLocaleString('en-IN')}`);
-    await drawForm16Row('9. Net Tax Payable', `₹${data.tax_payable.toLocaleString('en-IN')}`, false, true);
-    await drawForm16Row('10. Total TDS Deducted & Deposited', `₹${data.tds_deducted.toLocaleString('en-IN')}`, false, true);
-
-    // Signature
-    currentY += 10;
-    pdf.setFont('helvetica', 'normal');
-    pdf.text('Signature of the person responsible for deduction of tax', dimensions.leftMargin, currentY);
-    currentY += 12;
-
-    const signatoryName = hrSettings?.signatory_name;
-    const signatoryDesignation = hrSettings?.signatory_designation;
-
-    if (signatoryName) {
-      pdf.setFont('helvetica', 'bold');
-      pdf.text(signatoryName, dimensions.leftMargin, currentY);
-      currentY += 5;
-      if (signatoryDesignation) {
-        pdf.setFont('helvetica', 'normal');
-        pdf.text(signatoryDesignation, dimensions.leftMargin, currentY);
-      }
-    }
-
-    return pdf;
-  };
-
-  const generateForm24QPDF = async (data: Form24QData) => {
-    const pdf = new jsPDF('p', 'mm', 'a4');
-    const dimensions = PDFBrandingUtils.getStandardDimensions();
-
-    let currentY = dimensions.topMargin;
-
-    if (companySettings) {
-      const br = await PDFBrandingUtils.applyBranding(pdf, companySettings, dimensions);
-      currentY = br.contentStartY;
-    }
-
-    // Form 24Q Header
-    pdf.setFontSize(14);
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('FORM 24Q', pdf.internal.pageSize.getWidth() / 2, currentY, { align: 'center' });
-    currentY += 7;
-    pdf.setFontSize(10);
-    pdf.text('Quarterly Statement of TDS on Salaries', pdf.internal.pageSize.getWidth() / 2, currentY, { align: 'center' });
-    currentY += 12;
-
-    // Quarter and FY details
-    pdf.setFont('helvetica', 'normal');
-    pdf.text(`Financial Year: ${data.financial_year}  |  Quarter: Q${data.quarter}`, dimensions.leftMargin, currentY);
-    currentY += 12;
-
-    // Employer details
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('EMPLOYER DETAILS', dimensions.leftMargin, currentY);
-    currentY += 7;
-
-    pdf.setFont('helvetica', 'normal');
-    pdf.text(`Name: ${data.employer.name}`, dimensions.leftMargin, currentY);
-    currentY += 5;
-    pdf.text(`TAN: ${data.employer.tan}  |  PAN: ${data.employer.pan}`, dimensions.leftMargin, currentY);
-    currentY += 12;
-
-    // Employee-wise TDS details (Tabular Format)
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('EMPLOYEE-WISE TDS SCHEDULE', dimensions.leftMargin, currentY);
-    currentY += 8;
-
-    const tableLeft = dimensions.leftMargin;
-    const tableRight = dimensions.rightMargin;
-    const tableWidth = tableRight - tableLeft;
-    const colWidths = [60, 35, 35, 40]; // Name (60mm), PAN (35mm), TDS (35mm), Challan (40mm)
-
-    const draw24QRow = async (cols: [string, string, string, string], isHeader = false, isHighlight = false) => {
-      const rowHeight = 7;
-      if (currentY + rowHeight + 2 > pdf.internal.pageSize.getHeight() - dimensions.bottomMargin) {
-        pdf.addPage();
-        if (companySettings) {
-          const br = await PDFBrandingUtils.applyBranding(pdf, companySettings, dimensions);
-          currentY = br.contentStartY;
-        } else {
-          currentY = dimensions.topMargin;
-        }
-      }
-
-      if (isHeader) {
-        pdf.setFillColor(30, 41, 59); // Slate-800
-        pdf.rect(tableLeft, currentY, tableWidth, rowHeight, 'F');
-        pdf.setTextColor(255, 255, 255);
-        pdf.setFont('helvetica', 'bold');
-      } else if (isHighlight) {
-        pdf.setFillColor(241, 245, 249); // Slate-100
-        pdf.rect(tableLeft, currentY, tableWidth, rowHeight, 'F');
-        pdf.setTextColor(15, 23, 42);
-        pdf.setFont('helvetica', 'bold');
-      } else {
-        pdf.setTextColor(30, 41, 59);
-        pdf.setFont('helvetica', 'normal');
-      }
-
-      pdf.setDrawColor(226, 232, 240);
-      pdf.setLineWidth(0.3);
-      pdf.rect(tableLeft, currentY, tableWidth, rowHeight, 'S');
-
-      const textY = currentY + 4.8;
-      pdf.setFontSize(8.5);
-
-      pdf.text(cols[0], tableLeft + 3, textY, { maxWidth: colWidths[0] - 5 });
-      pdf.text(cols[1], tableLeft + colWidths[0] + 3, textY);
-      pdf.text(cols[2], tableLeft + colWidths[0] + colWidths[1] + colWidths[2] - 3, textY, { align: 'right' });
-      pdf.text(cols[3], tableLeft + colWidths[0] + colWidths[1] + colWidths[2] + 3, textY, { maxWidth: colWidths[3] - 5 });
-
-      pdf.setTextColor(0, 0, 0);
-      currentY += rowHeight;
-    };
-
-    await draw24QRow(['Employee Name', 'PAN', 'TDS Amount (₹)', 'Challan Ref No.'], true);
-
-    for (const emp of data.employees) {
-      await draw24QRow([
-        emp.employee_name,
-        emp.pan,
-        `₹${emp.tds_deducted.toLocaleString('en-IN')}`,
-        emp.challan_details?.challan_number || '—'
-      ]);
-    }
-
-    await draw24QRow(['Total Quarterly TDS Withheld', '—', `₹${data.total_tds.toLocaleString('en-IN')}`, '—'], false, true);
-
-    currentY += 15;
-
-    // Signature
-    pdf.setFont('helvetica', 'normal');
-    pdf.text('Authorized Signatory', dimensions.leftMargin, currentY);
-    currentY += 12;
-
-    if (hrSettings?.signatory_name) {
-      pdf.setFont('helvetica', 'bold');
-      pdf.text(hrSettings.signatory_name, dimensions.leftMargin, currentY);
-      currentY += 5;
-      if (hrSettings.signatory_designation) {
-        pdf.setFont('helvetica', 'normal');
-        pdf.text(hrSettings.signatory_designation, dimensions.leftMargin, currentY);
-      }
-    }
-
-    return pdf;
-  };
-
-  const generateExperienceCertificatePDF = async (employee: Employee, data: ExperienceCertificateData) => {
-    const pdf = new jsPDF('p', 'mm', 'a4');
-    const dimensions = PDFBrandingUtils.getStandardDimensions();
-    const pageHeight = pdf.internal.pageSize.getHeight();
-
-    let contentStartY = dimensions.topMargin;
-    let contentEndY = pageHeight - dimensions.bottomMargin;
-
-    if (companySettings) {
-      const br = await PDFBrandingUtils.applyBranding(pdf, companySettings, dimensions);
-      contentStartY = br.contentStartY;
-      contentEndY = br.contentEndY;
-    }
-
-    let currentY = contentStartY;
-
-    const addNewPage = async () => {
-      pdf.addPage();
-      if (companySettings) {
-        const br = await PDFBrandingUtils.applyBranding(pdf, companySettings, dimensions);
-        contentStartY = br.contentStartY;
-        contentEndY = br.contentEndY;
-      }
-      currentY = contentStartY;
-    };
-
-    const checkBreak = async (space: number) => {
-      if (currentY + space > contentEndY) {
-        await addNewPage();
-      }
-    };
-
-    // Title
-    await checkBreak(15);
-    pdf.setFontSize(16);
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('EXPERIENCE CERTIFICATE', pdf.internal.pageSize.getWidth() / 2, currentY, { align: 'center' });
-    currentY += 15;
-
-    // Certificate body
-    await checkBreak(10);
-    pdf.setFontSize(11);
-    pdf.setFont('helvetica', 'normal');
-
-    const issuedDate = data.issued_date || new Date().toLocaleDateString('en-GB');
-    pdf.text(`Date: ${issuedDate}`, dimensions.rightMargin - 40, currentY, { align: 'right' });
-    currentY += 15;
-
-    // To Whom It May Concern
-    await checkBreak(12);
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('TO WHOM IT MAY CONCERN', dimensions.leftMargin, currentY);
-    currentY += 12;
-
-    // Main content
-    pdf.setFont('helvetica', 'normal');
-    const contentWidth = dimensions.rightMargin - dimensions.leftMargin;
-    const companyName = companySettings?.company_name || 'our organization';
-
-    const lines = [
-      `This is to certify that ${data.employee_name || employee.full_name} was employed with ${companyName} from ${new Date(data.date_of_joining).toLocaleDateString('en-GB')} to ${new Date(data.last_working_date).toLocaleDateString('en-GB')}.`,
-      '',
-      `During the tenure, ${employee.first_name} worked as ${data.designation} in the ${data.department || 'organization'}.`
-    ];
-
-    for (const line of lines) {
-      if (!line) {
-        currentY += 4;
-        continue;
-      }
-      const splitLines = pdf.splitTextToSize(line, contentWidth);
-      await checkBreak(splitLines.length * 7 + 4);
-      pdf.text(splitLines, dimensions.leftMargin, currentY);
-      currentY += splitLines.length * 7;
-    }
-
-    currentY += 5;
-
-    // Roles and Responsibilities
-    if (data.roles_responsibilities) {
-      await checkBreak(20);
-      pdf.setFont('helvetica', 'bold');
-      pdf.text('Roles and Responsibilities:', dimensions.leftMargin, currentY);
-      currentY += 7;
-
-      pdf.setFont('helvetica', 'normal');
-      const roleLines = data.roles_responsibilities.split('\n').filter(line => line.trim());
-      for (const role of roleLines) {
-        const wrapped = pdf.splitTextToSize(`• ${role.trim()}`, contentWidth - 5);
-        await checkBreak(wrapped.length * 6 + 2);
-        pdf.text(wrapped, dimensions.leftMargin + 5, currentY);
-        currentY += wrapped.length * 6;
-      }
-      currentY += 5;
-    }
-
-    // Performance note
-    if (data.performance_note) {
-      const perfLines = pdf.splitTextToSize(data.performance_note, contentWidth);
-      await checkBreak(perfLines.length * 7 + 5);
-      pdf.text(perfLines, dimensions.leftMargin, currentY);
-      currentY += perfLines.length * 7 + 5;
-    }
-
-    // Conduct note
-    if (data.conduct_note) {
-      const conductLines = pdf.splitTextToSize(data.conduct_note, contentWidth);
-      await checkBreak(conductLines.length * 7 + 5);
-      pdf.text(conductLines, dimensions.leftMargin, currentY);
-      currentY += conductLines.length * 7 + 5;
-    }
-
-    // Closing
-    const closingText = `We wish ${employee.first_name} all the best in all future endeavors.`;
-    const closingLines = pdf.splitTextToSize(closingText, contentWidth);
-    await checkBreak(closingLines.length * 7 + 10);
-    pdf.text(closingLines, dimensions.leftMargin, currentY);
-    currentY += closingLines.length * 7 + 15;
-
-    // Signature section (Check space for signature block)
-    await checkBreak(40);
-    pdf.setFont('helvetica', 'normal');
-    pdf.text('For ' + companyName, dimensions.leftMargin, currentY);
-    currentY += 20;
-
-    // Signatory details
-    const sigName = data.signatory_name || hrSettings?.signatory_name || '';
-    const sigDesig = data.signatory_designation || hrSettings?.signatory_designation || '';
-
-    if (sigName) {
-      pdf.setFont('helvetica', 'bold');
-      pdf.text(sigName, dimensions.leftMargin, currentY);
-      currentY += 5;
-    }
-
-    if (sigDesig) {
-      pdf.setFont('helvetica', 'normal');
-      pdf.text(sigDesig, dimensions.leftMargin, currentY);
-      currentY += 5;
-    }
-
-    if (data.contact_details) {
-      pdf.text(data.contact_details, dimensions.leftMargin, currentY);
-    }
-
-    return pdf;
-  };
-
-  const generateRelievingLetterPDF = async (employee: Employee, data: RelievingLetterData) => {
-    const pdf = new jsPDF('p', 'mm', 'a4');
-    const dimensions = PDFBrandingUtils.getStandardDimensions();
-    const pageHeight = pdf.internal.pageSize.getHeight();
-
-    let contentStartY = dimensions.topMargin;
-    let contentEndY = pageHeight - dimensions.bottomMargin;
-
-    if (companySettings) {
-      const br = await PDFBrandingUtils.applyBranding(pdf, companySettings, dimensions);
-      contentStartY = br.contentStartY;
-      contentEndY = br.contentEndY;
-    }
-
-    let currentY = contentStartY;
-
-    const addNewPage = async () => {
-      pdf.addPage();
-      if (companySettings) {
-        const br = await PDFBrandingUtils.applyBranding(pdf, companySettings, dimensions);
-        contentStartY = br.contentStartY;
-        contentEndY = br.contentEndY;
-      }
-      currentY = contentStartY;
-    };
-
-    const checkBreak = async (space: number) => {
-      if (currentY + space > contentEndY) {
-        await addNewPage();
-      }
-    };
-
-    // Title
-    await checkBreak(15);
-    pdf.setFontSize(16);
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('RELIEVING LETTER', pdf.internal.pageSize.getWidth() / 2, currentY, { align: 'center' });
-    currentY += 15;
-
-    // Date and reference
-    await checkBreak(10);
-    pdf.setFontSize(11);
-    pdf.setFont('helvetica', 'normal');
-
-    const issuedDate = data.issued_date || new Date().toLocaleDateString('en-GB');
-    pdf.text(`Date: ${issuedDate}`, dimensions.rightMargin - 40, currentY, { align: 'right' });
-    currentY += 10;
-
-    // Employee details
-    await checkBreak(30);
-    pdf.text(`To,`, dimensions.leftMargin, currentY);
-    currentY += 6;
-    pdf.setFont('helvetica', 'bold');
-    pdf.text(data.employee_name || employee.full_name, dimensions.leftMargin, currentY);
-    currentY += 6;
-    pdf.setFont('helvetica', 'normal');
-    pdf.text(`Employee No: ${data.employee_number || employee.employee_number}`, dimensions.leftMargin, currentY);
-    currentY += 12;
-
-    // Subject
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('Subject: Relieving from Employment', dimensions.leftMargin, currentY);
-    currentY += 12;
-
-    // Dear employee
-    pdf.setFont('helvetica', 'normal');
-    pdf.text(`Dear ${employee.first_name},`, dimensions.leftMargin, currentY);
-    currentY += 10;
-
-    // Main content
-    const contentWidth = dimensions.rightMargin - dimensions.leftMargin;
-    const companyName = companySettings?.company_name || 'our organization';
-
-    const mainPara = data.notice_text || `This is to inform you that you are being relieved from the services of ${companyName} with effect from ${new Date(data.relieving_date).toLocaleDateString('en-GB')}.`;
-    const mainLines = pdf.splitTextToSize(mainPara, contentWidth);
-    await checkBreak(mainLines.length * 7 + 10);
-    pdf.text(mainLines, dimensions.leftMargin, currentY);
-    currentY += mainLines.length * 7 + 5;
-
-    // Employment details
-    const empDetails = [
-      `Your employment with the company commenced on ${new Date(data.date_of_joining).toLocaleDateString('en-GB')} and your last working day was ${new Date(data.last_working_date).toLocaleDateString('en-GB')}.`,
-      '',
-      `During your tenure, you served as ${data.designation}${data.department ? ' in the ' + data.department + ' department' : ''}.`
-    ];
-
-    for (const line of empDetails) {
-      if (!line) {
-        currentY += 4;
-        continue;
-      }
-      const splitLines = pdf.splitTextToSize(line, contentWidth);
-      await checkBreak(splitLines.length * 7 + 4);
-      pdf.text(splitLines, dimensions.leftMargin, currentY);
-      currentY += splitLines.length * 7;
-    }
-
-    currentY += 5;
-
-    // Clearance details
-    if (data.handover_completion || data.assets_returned || data.dues_cleared) {
-      await checkBreak(30);
-      pdf.setFont('helvetica', 'bold');
-      pdf.text('We confirm that:', dimensions.leftMargin, currentY);
-      currentY += 7;
-      pdf.setFont('helvetica', 'normal');
-
-      if (data.handover_completion) {
-        await checkBreak(8);
-        pdf.text('• Handover of responsibilities has been completed satisfactorily', dimensions.leftMargin + 5, currentY);
-        currentY += 6;
-      }
-      if (data.assets_returned) {
-        await checkBreak(8);
-        pdf.text('• All company assets have been returned', dimensions.leftMargin + 5, currentY);
-        currentY += 6;
-      }
-      if (data.dues_cleared) {
-        await checkBreak(8);
-        pdf.text('• All financial dues have been cleared', dimensions.leftMargin + 5, currentY);
-        currentY += 6;
-      }
-      currentY += 5;
-    }
-
-    // Notice period mention
-    if (data.resignation_date && data.notice_period_served) {
-      const noticePara = `Your resignation was received on ${new Date(data.resignation_date).toLocaleDateString('en-GB')} and you have ${data.notice_period_served}.`;
-      const noticeLines = pdf.splitTextToSize(noticePara, contentWidth);
-      await checkBreak(noticeLines.length * 7 + 5);
-      pdf.text(noticeLines, dimensions.leftMargin, currentY);
-      currentY += noticeLines.length * 7 + 5;
-    }
-
-    // IP & Asset Clearance Notes
-    if (data.ip_clause_text) {
-      const ipLines = pdf.splitTextToSize(data.ip_clause_text, contentWidth);
-      await checkBreak(ipLines.length * 6 + 6);
-      pdf.text(ipLines, dimensions.leftMargin, currentY);
-      currentY += ipLines.length * 6 + 4;
-    }
-    if (data.asset_clause_text) {
-      const assetLines = pdf.splitTextToSize(data.asset_clause_text, contentWidth);
-      await checkBreak(assetLines.length * 6 + 6);
-      pdf.text(assetLines, dimensions.leftMargin, currentY);
-      currentY += assetLines.length * 6 + 4;
-    }
-
-    // Closing
-    const closingText = `We thank you for your services and wish you all the best in your future endeavors.`;
-    const closingLines = pdf.splitTextToSize(closingText, contentWidth);
-    await checkBreak(closingLines.length * 7 + 10);
-    pdf.text(closingLines, dimensions.leftMargin, currentY);
-    currentY += closingLines.length * 7 + 10;
-
-    // Signature section (Check space for signature block)
-    await checkBreak(40);
-    pdf.setFont('helvetica', 'normal');
-    pdf.text('For ' + companyName, dimensions.leftMargin, currentY);
-    currentY += 20;
-
-    // Signatory details
-    const sigName = data.signatory_name || hrSettings?.signatory_name || '';
-    const sigDesig = data.signatory_designation || hrSettings?.signatory_designation || '';
-
-    if (sigName) {
-      pdf.setFont('helvetica', 'bold');
-      pdf.text(sigName, dimensions.leftMargin, currentY);
-      currentY += 5;
-    }
-
-    if (sigDesig) {
-      pdf.setFont('helvetica', 'normal');
-      pdf.text(sigDesig, dimensions.leftMargin, currentY);
-      currentY += 5;
-    }
-
-    if (data.contact_details) {
-      pdf.text(data.contact_details, dimensions.leftMargin, currentY);
-    }
-
-    return pdf;
-  };
-
   const handlePreviewDocument = async () => {
     startAction('Generating PDF preview…');
     try {
@@ -1992,36 +780,9 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
         return;
       }
 
-      let pdf: jsPDF;
-
-      switch (documentType) {
-        case 'offer_letter':
-          pdf = await generateOfferLetterPDF(selectedEmployee, documentData as OfferLetterData);
-          break;
-        case 'salary_certificate':
-          pdf = await generateSalaryCertificatePDF(selectedEmployee, documentData as SalaryCertificateData);
-          break;
-        case 'experience_certificate':
-          pdf = await generateExperienceCertificatePDF(selectedEmployee, documentData as ExperienceCertificateData);
-          break;
-        case 'relieving_letter':
-          pdf = await generateRelievingLetterPDF(selectedEmployee, documentData as RelievingLetterData);
-          break;
-        case 'form_16':
-          pdf = await generateForm16PDF(selectedEmployee, documentData as Form16Data);
-          break;
-        case 'form_24q':
-          pdf = await generateForm24QPDF(documentData as Form24QData);
-          break;
-        case 'intern_offer_letter':
-          pdf = await generateInternOfferLetterPDF(selectedEmployee, documentData as InternOfferLetterData, companySettings, hrSettings?.signatory_name, hrSettings?.signatory_designation);
-          break;
-        case 'intern_experience_certificate':
-          pdf = await generateInternExperienceCertificatePDF(selectedEmployee, documentData as InternExperienceCertificateData, companySettings, hrSettings?.signatory_name, hrSettings?.signatory_designation);
-          break;
-        default:
-          throw new Error('Unsupported document type');
-      }
+      const pdf = await generateDocumentPDFByType(documentType, selectedEmployee, documentData, {
+        documentDate: new Date().toISOString().split('T')[0],
+      });
 
       // Generate preview URL
       const pdfBlob = pdf.output('blob');
@@ -2044,36 +805,11 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
       }
 
       const documentNumber = await employeeService.generateDocumentNumber(documentType, selectedEmployee.company_settings_id || selectedCompany?.id);
-      let pdf: jsPDF;
-
-      switch (documentType) {
-        case 'offer_letter':
-          pdf = await generateOfferLetterPDF(selectedEmployee, documentData as OfferLetterData);
-          break;
-        case 'salary_certificate':
-          pdf = await generateSalaryCertificatePDF(selectedEmployee, documentData as SalaryCertificateData);
-          break;
-        case 'experience_certificate':
-          pdf = await generateExperienceCertificatePDF(selectedEmployee, documentData as ExperienceCertificateData);
-          break;
-        case 'relieving_letter':
-          pdf = await generateRelievingLetterPDF(selectedEmployee, documentData as RelievingLetterData);
-          break;
-        case 'form_16':
-          pdf = await generateForm16PDF(selectedEmployee, documentData as Form16Data);
-          break;
-        case 'form_24q':
-          pdf = await generateForm24QPDF(documentData as Form24QData);
-          break;
-        case 'intern_offer_letter':
-          pdf = await generateInternOfferLetterPDF(selectedEmployee, documentData as InternOfferLetterData, companySettings, hrSettings?.signatory_name, hrSettings?.signatory_designation);
-          break;
-        case 'intern_experience_certificate':
-          pdf = await generateInternExperienceCertificatePDF(selectedEmployee, documentData as InternExperienceCertificateData, companySettings, hrSettings?.signatory_name, hrSettings?.signatory_designation);
-          break;
-        default:
-          throw new Error('Unsupported document type');
-      }
+      const documentDate = new Date().toISOString().split('T')[0];
+      const pdf = await generateDocumentPDFByType(documentType, selectedEmployee, documentData, {
+        documentNumber,
+        documentDate,
+      });
 
       // Save PDF to Supabase storage
       const pdfBlob = pdf.output('blob');
@@ -2211,17 +947,22 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
     }
   };
 
-  // Edit and save document handlers
-  const handleViewDocument = async (document: EmploymentDocument) => {
+  // View/preview exact PDF for document
+  const handleViewDocument = async (document: any) => {
     try {
+      if (document.document_source === 'employee_upload') {
+        await handlePreviewEmployeeDocument(document);
+        return;
+      }
+
       const employee = employees.find(emp => emp.id === document.employee_id);
       if (!employee) {
         showError('Employee not found');
         return;
       }
 
-      // Fetch complete document details from database to ensure all fields are available
-      let completeDocument = document;
+      // Fetch latest document details from database so preview always reflects regenerated PDF & data
+      let completeDocument: EmploymentDocument = document;
       try {
         const { data: fullDoc, error: fetchError } = await supabase
           .from('employment_documents')
@@ -2231,20 +972,22 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
 
         if (!fetchError && fullDoc) {
           completeDocument = fullDoc;
-        } else {
-          console.warn('Could not fetch full document details, using partial data');
         }
       } catch (fetchErr) {
-        console.warn('Error fetching full document:', fetchErr);
-        // Continue with the partial document
+        console.warn('Error fetching full document for preview:', fetchErr);
       }
 
-      setViewingDocument(completeDocument);
-      setSelectedEmployee(employee);
-      setShowViewModal(true);
+      const pdfUrl = await resolveAdminDocumentPdfBlobUrl(completeDocument);
+      setPreviewingDoc({
+        ...completeDocument,
+        document_source: document.document_source || 'admin_generated',
+        document_name: document.title || completeDocument.document_number
+      });
+      setPreviewDocUrl(pdfUrl);
+      setShowDocPreviewModal(true);
     } catch (err) {
-      console.error('Error opening document for view:', err);
-      showError('Failed to open document');
+      console.error('Error opening document for preview:', err);
+      showError('Failed to preview document');
     }
   };
 
@@ -2263,24 +1006,42 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
     }
   };
 
-  const handleDownloadDocument = async (document: EmploymentDocument) => {
+  const handleDownloadDocument = async (document: any) => {
     try {
+      if (document.document_source === 'employee_upload') {
+        await handleDownloadEmployeeDocument(document);
+        return;
+      }
+
+      // Always fetch the latest document record so post-edit regenerated storage_path / pdf_url / document_data are used
+      let latestDoc: EmploymentDocument = document;
+      try {
+        const { data: fullDoc, error: fetchError } = await supabase
+          .from('employment_documents')
+          .select('*')
+          .eq('id', document.id)
+          .single();
+        if (!fetchError && fullDoc) {
+          latestDoc = fullDoc;
+        }
+      } catch (fetchErr) {
+        console.warn('Could not fetch latest document metadata for download:', fetchErr);
+      }
+
       // If document has storage_path, download from storage
-      if (document.storage_path) {
+      if (latestDoc.storage_path) {
         try {
           const { data, error } = await supabase.storage
             .from('employee-documents')
-            .download(document.storage_path);
+            .download(latestDoc.storage_path);
 
           if (error) {
             console.warn('Storage download failed, trying pdf_url:', error);
-            // Fall through to pdf_url attempt below
           } else if (data) {
-            // Successfully got data from storage
             const url = window.URL.createObjectURL(data);
             const a = window.document.createElement('a');
             a.href = url;
-            a.download = `${document.document_number}.pdf`;
+            a.download = `${latestDoc.document_number}.pdf`;
             window.document.body.appendChild(a);
             a.click();
             window.URL.revokeObjectURL(url);
@@ -2290,20 +1051,19 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
           }
         } catch (storageErr) {
           console.warn('Storage download error:', storageErr);
-          // Continue to next option
         }
       }
 
       // Fallback: Try pdf_url if available (for documents stored with public URL)
-      if (document.pdf_url) {
+      if (latestDoc.pdf_url) {
         try {
-          const response = await fetch(document.pdf_url);
+          const response = await fetch(latestDoc.pdf_url, { cache: 'no-store' });
           if (response.ok) {
             const blob = await response.blob();
             const url = window.URL.createObjectURL(blob);
             const a = window.document.createElement('a');
             a.href = url;
-            a.download = `${document.document_number}.pdf`;
+            a.download = `${latestDoc.document_number}.pdf`;
             window.document.body.appendChild(a);
             a.click();
             window.URL.revokeObjectURL(url);
@@ -2313,100 +1073,28 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
           }
         } catch (fetchErr) {
           console.warn('PDF URL download failed:', fetchErr);
-          // Continue to regeneration attempt
         }
       }
 
-      // Fallback: regenerate PDF if no storage_path or pdf_url (legacy documents)
-      const employee = employees.find(emp => emp.id === document.employee_id);
+      // Fallback: regenerate PDF from latest document_data
+      const employee = employees.find(emp => emp.id === latestDoc.employee_id);
       if (!employee) {
         showError('Employee not found');
         return;
       }
 
-      let pdf: jsPDF;
+      const pdf = latestDoc.document_data
+        ? await generateDocumentPDFByType(latestDoc.document_type, employee, latestDoc.document_data, {
+            documentNumber: latestDoc.document_number,
+            documentDate: latestDoc.document_date,
+          })
+        : buildBasicCertificatePDF(
+            latestDoc,
+            employee,
+            'Note: This is an auto-generated document receipt. For the complete document, please regenerate or contact admin.'
+          );
 
-      // If document data exists, use it for regeneration
-      if (document.document_data) {
-        const docData = document.document_data;
-
-        // Generate PDF based on document type
-        switch (document.document_type) {
-          case 'offer_letter':
-            pdf = await generateOfferLetterPDF(employee, docData as OfferLetterData);
-            break;
-          case 'salary_certificate':
-            pdf = await generateSalaryCertificatePDF(employee, docData as SalaryCertificateData);
-            break;
-          case 'experience_certificate':
-            pdf = await generateExperienceCertificatePDF(employee, docData as ExperienceCertificateData);
-            break;
-          case 'relieving_letter':
-            pdf = await generateRelievingLetterPDF(employee, docData as RelievingLetterData);
-            break;
-          case 'form_16':
-            pdf = await generateForm16PDF(employee, docData as Form16Data);
-            break;
-          case 'form_24q':
-            pdf = await generateForm24QPDF(docData as Form24QData);
-            break;
-          case 'intern_offer_letter':
-            pdf = await generateInternOfferLetterPDF(employee, docData as InternOfferLetterData, companySettings, hrSettings?.signatory_name, hrSettings?.signatory_designation);
-            break;
-          case 'intern_experience_certificate':
-            pdf = await generateInternExperienceCertificatePDF(employee, docData as InternExperienceCertificateData, companySettings, hrSettings?.signatory_name, hrSettings?.signatory_designation);
-            break;
-          default:
-            throw new Error(`Unsupported document type: ${document.document_type}`);
-        }
-      } else {
-        // Create basic certificate/receipt PDF if document_data is missing
-        pdf = new jsPDF('p', 'mm', 'a4');
-        pdf.setFont('helvetica');
-        
-        let y = 20;
-        const pageWidth = pdf.internal.pageSize.getWidth();
-        
-        // Title
-        pdf.setFontSize(16);
-        pdf.text('Document Certificate', pageWidth / 2, y, { align: 'center' });
-        
-        y += 15;
-        pdf.setFontSize(11);
-        pdf.setFont('helvetica', 'bold');
-        pdf.text('Document Information', 10, y);
-        
-        y += 10;
-        pdf.setFont('helvetica', 'normal');
-        pdf.setFontSize(10);
-        
-        // Document details
-        const details = [
-          [`Document Type:`, document.document_type?.replace(/_/g, ' ').toUpperCase() || 'Unknown'],
-          [`Document Number:`, document.document_number || 'N/A'],
-          [`Document Date:`, document.document_date ? new Date(document.document_date).toLocaleDateString('en-IN') : 'N/A'],
-          [`Employee Name:`, `${employee.first_name} ${employee.last_name}`],
-          [`Employee ID:`, employee.employee_number || 'N/A'],
-          [`Status:`, document.status || 'Generated'],
-          [`Generated On:`, new Date(document.created_at || Date.now()).toLocaleString('en-IN')]
-        ];
-        
-        details.forEach(([label, value]) => {
-          pdf.setFont('helvetica', 'bold');
-          pdf.text(label, 10, y);
-          pdf.setFont('helvetica', 'normal');
-          pdf.text(String(value), 70, y);
-          y += 7;
-        });
-        
-        y += 10;
-        pdf.setFont('helvetica', 'italic');
-        pdf.setFontSize(9);
-        pdf.text('Note: This is an auto-generated document receipt. For the complete document, please regenerate or contact admin.', 10, y, { maxWidth: 190 });
-      }
-
-      // Download the regenerated PDF
-      const fileName = `${document.document_number}_${employee.full_name.replace(/\s+/g, '_')}.pdf`;
+      const fileName = `${latestDoc.document_number}_${employee.full_name.replace(/\s+/g, '_')}.pdf`;
       pdf.save(fileName);
       showSuccess('Document downloaded successfully');
     } catch (err) {
@@ -2510,57 +1198,24 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
 
       setIsSavingDocument(true);
 
-      // Update document in database with new document_data
-      const { error } = await supabase
-        .from('employment_documents')
-        .update({
-          document_data: editedDocumentData,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', editingDocument.id);
+      // Preserve all non-updated fields from existing document_data while applying edited fields
+      const mergedDocumentData = {
+        ...(editingDocument.document_data || {}),
+        ...editedDocumentData
+      };
 
-      if (error) throw error;
+      // Regenerate PDF with merged data
+      const pdf = await generateDocumentPDFByType(
+        editingDocument.document_type,
+        selectedEmployee,
+        mergedDocumentData,
+        {
+          documentNumber: editingDocument.document_number,
+          documentDate: editingDocument.document_date,
+        }
+      );
 
-      // Regenerate PDF with updated data
-      let pdf: jsPDF;
-
-      switch (editingDocument.document_type) {
-        case 'offer_letter':
-          pdf = await generateOfferLetterPDF(selectedEmployee, editedDocumentData as OfferLetterData);
-          break;
-        case 'salary_certificate':
-          pdf = await generateSalaryCertificatePDF(selectedEmployee, editedDocumentData as SalaryCertificateData);
-          break;
-        case 'experience_certificate':
-          pdf = await generateExperienceCertificatePDF(selectedEmployee, editedDocumentData as ExperienceCertificateData);
-          break;
-        case 'relieving_letter':
-          pdf = await generateRelievingLetterPDF(selectedEmployee, editedDocumentData as RelievingLetterData);
-          break;
-        case 'form_16':
-          pdf = await generateForm16PDF(selectedEmployee, editedDocumentData as Form16Data);
-          break;
-        case 'form_24q':
-          pdf = await generateForm24QPDF(editedDocumentData as Form24QData);
-          break;
-        case 'intern_offer_letter':
-          pdf = await generateInternOfferLetterPDF(selectedEmployee, editedDocumentData as InternOfferLetterData, companySettings, hrSettings?.signatory_name, hrSettings?.signatory_designation);
-          break;
-        case 'intern_experience_certificate':
-          pdf = await generateInternExperienceCertificatePDF(selectedEmployee, editedDocumentData as InternExperienceCertificateData, companySettings, hrSettings?.signatory_name, hrSettings?.signatory_designation);
-          break;
-        default:
-          throw new Error('Unsupported document type');
-      }
-
-      // Delete old PDF from storage if it exists
-      if (editingDocument.storage_path) {
-        await supabase.storage
-          .from('employee-documents')
-          .remove([editingDocument.storage_path]);
-      }
-
-      // Upload new PDF to storage
+      // Upload new PDF to storage before updating database pointers
       const pdfBlob = pdf.output('blob');
       const fileName = `${editingDocument.document_type}_${selectedEmployee.employee_number}_${editingDocument.document_number}_${Date.now()}.pdf`;
       const storagePath = `employment-documents/${selectedEmployee.id}/${fileName}`;
@@ -2581,11 +1236,11 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
         .from('employee-documents')
         .getPublicUrl(storagePath);
 
-      // Update document with new storage path and URL
+      // Atomically update document_data, storage_path, and pdf_url
       const { error: updateError } = await supabase
         .from('employment_documents')
         .update({
-          document_data: editedDocumentData,
+          document_data: mergedDocumentData,
           pdf_url: urlData.publicUrl,
           storage_path: storagePath,
           updated_at: new Date().toISOString()
@@ -2594,15 +1249,26 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
 
       if (updateError) throw updateError;
 
+      // Best-effort cleanup of previous PDF in storage
+      if (editingDocument.storage_path && editingDocument.storage_path !== storagePath) {
+        try {
+          await supabase.storage
+            .from('employee-documents')
+            .remove([editingDocument.storage_path]);
+        } catch (cleanupErr) {
+          console.warn('Old PDF cleanup failed:', cleanupErr);
+        }
+      }
+
       // Download the regenerated PDF
       pdf.save(`${editingDocument.document_type}_${selectedEmployee.employee_number}_${editingDocument.document_number}_updated.pdf`);
 
+      await loadData();
       showSuccess('Document updated and regenerated successfully');
       setShowEditModal(false);
       setEditingDocument(null);
       setEditedDocumentData({});
       setSelectedEmployee(null);
-      loadData();
     } catch (err) {
       console.error('Error saving edited document:', err);
       showError('Failed to save document');
@@ -2618,36 +1284,20 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
         return;
       }
 
-      let pdf: jsPDF;
+      const mergedDocumentData = {
+        ...(editingDocument.document_data || {}),
+        ...editedDocumentData
+      };
 
-      switch (editingDocument.document_type) {
-        case 'offer_letter':
-          pdf = await generateOfferLetterPDF(selectedEmployee, editedDocumentData as OfferLetterData);
-          break;
-        case 'salary_certificate':
-          pdf = await generateSalaryCertificatePDF(selectedEmployee, editedDocumentData as SalaryCertificateData);
-          break;
-        case 'experience_certificate':
-          pdf = await generateExperienceCertificatePDF(selectedEmployee, editedDocumentData as ExperienceCertificateData);
-          break;
-        case 'relieving_letter':
-          pdf = await generateRelievingLetterPDF(selectedEmployee, editedDocumentData as RelievingLetterData);
-          break;
-        case 'form_16':
-          pdf = await generateForm16PDF(selectedEmployee, editedDocumentData as Form16Data);
-          break;
-        case 'form_24q':
-          pdf = await generateForm24QPDF(editedDocumentData as Form24QData);
-          break;
-        case 'intern_offer_letter':
-          pdf = await generateInternOfferLetterPDF(selectedEmployee, editedDocumentData as InternOfferLetterData, companySettings, hrSettings?.signatory_name, hrSettings?.signatory_designation);
-          break;
-        case 'intern_experience_certificate':
-          pdf = await generateInternExperienceCertificatePDF(selectedEmployee, editedDocumentData as InternExperienceCertificateData, companySettings, hrSettings?.signatory_name, hrSettings?.signatory_designation);
-          break;
-        default:
-          throw new Error('Unsupported document type');
-      }
+      const pdf = await generateDocumentPDFByType(
+        editingDocument.document_type,
+        selectedEmployee,
+        mergedDocumentData,
+        {
+          documentNumber: editingDocument.document_number,
+          documentDate: editingDocument.document_date,
+        }
+      );
 
       const pdfBlob = pdf.output('blob');
       const pdfUrl = URL.createObjectURL(pdfBlob);
@@ -8704,73 +7354,6 @@ Any other duties assigned by management from time to time`}
         </div>
       )}
 
-      {/* View Document Modal */}
-      {showViewModal && viewingDocument && selectedEmployee && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 overflow-y-auto">
-          <div className="bg-white rounded-lg shadow-xl max-w-4xl w-full my-8">
-            <div className="flex items-center justify-between p-6 border-b">
-              <div>
-                <h2 className="text-xl font-semibold">View Document</h2>
-                <p className="text-sm text-gray-500 mt-1">
-                  {viewingDocument.document_type.replace('_', ' ').toUpperCase()} - {viewingDocument.document_number}
-                </p>
-                <p className="text-sm text-gray-600 mt-1">
-                  Employee: {selectedEmployee.first_name} {selectedEmployee.last_name} ({selectedEmployee.employee_number})
-                </p>
-              </div>
-              <button
-                onClick={() => {
-                  setShowViewModal(false);
-                  setViewingDocument(null);
-                  setSelectedEmployee(null);
-                }}
-                className="text-gray-400 hover:text-gray-600"
-              >
-                <X className="w-6 h-6" />
-              </button>
-            </div>
-
-            <div className="p-6 max-h-[70vh] overflow-y-auto">
-              <div className="bg-gray-50 p-4 rounded-lg">
-                <h3 className="font-medium text-gray-700 mb-3">Document Details</h3>
-                <div className="space-y-3">
-                  {Object.entries(viewingDocument.document_data || {}).map(([key, value]) => (
-                    <div key={key} className="grid grid-cols-3 gap-2">
-                      <div className="text-sm font-medium text-gray-600">
-                        {key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}:
-                      </div>
-                      <div className="col-span-2 text-sm text-gray-900">
-                        {typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value)}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex justify-end space-x-3 p-6 border-t bg-gray-50">
-              <button
-                onClick={() => {
-                  setShowViewModal(false);
-                  setViewingDocument(null);
-                  setSelectedEmployee(null);
-                }}
-                className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50"
-              >
-                Close
-              </button>
-              <button
-                onClick={() => handleDownloadDocument(viewingDocument)}
-                className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 flex items-center"
-              >
-                <Download className="w-4 h-4 mr-2" />
-                Download PDF
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Delete Document Confirmation Modal */}
       {showDeleteDocumentModal && documentToDelete && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
@@ -8937,7 +7520,13 @@ Any other duties assigned by management from time to time`}
               </div>
               <div className="flex items-center space-x-3">
                 <button
-                  onClick={() => handleDownloadEmployeeDocument(previewingDoc)}
+                  onClick={() => {
+                    if (previewingDoc.document_source === 'employee_upload') {
+                      handleDownloadEmployeeDocument(previewingDoc);
+                    } else {
+                      handleDownloadDocument(previewingDoc);
+                    }
+                  }}
                   className="flex items-center px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-md hover:bg-green-700 transition-colors"
                   title="Download"
                 >
@@ -8946,6 +7535,9 @@ Any other duties assigned by management from time to time`}
                 </button>
                 <button
                   onClick={() => {
+                    if (previewDocUrl.startsWith('blob:')) {
+                      URL.revokeObjectURL(previewDocUrl);
+                    }
                     setShowDocPreviewModal(false);
                     setPreviewDocUrl(null);
                     setPreviewingDoc(null);
@@ -8999,6 +7591,9 @@ Any other duties assigned by management from time to time`}
               </div>
               <button
                 onClick={() => {
+                  if (previewDocUrl.startsWith('blob:')) {
+                    URL.revokeObjectURL(previewDocUrl);
+                  }
                   setShowDocPreviewModal(false);
                   setPreviewDocUrl(null);
                   setPreviewingDoc(null);
