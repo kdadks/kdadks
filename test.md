@@ -14,8 +14,12 @@ production credentials.
    credentials, and `DOCUSEAL_API_KEY`. Set `DOCUSEAL_API_BASE_URL` to the
    sandbox API host supplied for the account (cloud default:
    `https://api.docuseal.com`).
-3. Deploy or serve the Edge Functions against the isolated project. Confirm
-   `GET /health` reports `{"status":"ok"}` and the bucket is private.
+3. Deploy or serve the Edge Functions against the isolated project. Before
+   runtime initialization, send an `OPTIONS` preflight from an allowed origin
+   with `Authorization`, `Content-Type`, and `apikey` requested; confirm it
+   returns 204 with the matching CORS headers. Confirm an unconfigured origin
+   returns 403. Then confirm `GET /health` reports `{"status":"ok"}` and the
+   bucket is private.
 4. Issue short-lived test JWTs from a trusted test backend. Confirm missing,
    expired, wrong-issuer, wrong-audience, malformed-tenant, and cross-tenant
    document requests are rejected.

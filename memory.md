@@ -1,6 +1,6 @@
 # Project Memory — KDADKS Website
 
-> Auto-updated by AI agent after every implementation. Last updated: 2026-12-02 20:34 (Moved the DocuSeal eSign API and scheduled workers to Supabase Edge Functions, added signed Storage uploads/downloads, and removed Docker runtime files.)
+> Auto-updated by AI agent after every implementation. Last updated: 2026-12-02 21:29 (Answer eSign CORS preflights before initializing the Edge Function runtime.)
 
 A comprehensive knowledge base for the KDADKS website codebase. This file serves as a single source of truth for project architecture, conventions, patterns, menu structures, and key implementation details.
 
@@ -1503,6 +1503,7 @@ Under `/admin/finance`, statutory tax reporting is implemented as an entity-adap
 - The eSign schema now includes source typed references, active-status uniqueness, provider event idempotency, signer-provider mapping, lifecycle/retention fields, completion/outbox tables, hash-chain serialization support, transition guards, audit immutability, and command-specific RLS. Migrations `006_hardening.sql` through `008_runtime_workflow.sql` harden and reconcile existing databases; `esign_app` must use `NOBYPASSRLS` through the transaction-mode pooler.
 - Migration `007_applied_hardening_reconcile.sql` reconciles the already-applied hardening state. SES is fixed explicitly, hosted signers use `PENDING/OPENED/SIGNED/DECLINED`, provider submitter IDs are mapped, provider events and audit dedupe keys are supported, and audit chains use a fixed 64-zero genesis hash.
 - The eSign API and scheduled worker run in Supabase Edge Functions; the Express application is adapted with `serverless-http`, while Deno PostgreSQL uses the transaction-mode pooler as `esign_app`. The runtime no longer calls CSC or DSS. Netlify continues to issue short-lived JWTs, send invitations, and deliver CRM outbox events.
+- The eSign Edge Function answers allowed CORS preflights before initializing storage/database dependencies and preserves CORS headers on initialization errors, preventing cold-start failures from appearing as opaque browser fetch errors.
 - Internal API requests require short-lived trusted-backend JWTs with configured issuer/audience, actor UUID, and tenant UUID. PostgreSQL transactions set tenant context and rely on forced RLS.
 - `src/documentTypes.js` is the authoritative `CONTRACT`/`QUOTE` registry for signer roles, mode, expiry, retention, email 2FA, and required permission. `POST /signing-requests/upload-url` issues a one-time signed Storage upload, then `POST /signing-requests` validates/hashes the stored PDF, inserts document/request/signers and initial audit in one transaction, and submits to DocuSeal.
 - Original PDFs are uploaded directly to a private Supabase Storage bucket, validated to 25 MB, and SHA-256 hashed. Edge runtime initialization creates a missing private PDF-only bucket and rejects public buckets. Completed PDFs are hashed/stored privately; the API verifies them and returns a short-lived signed download URL.

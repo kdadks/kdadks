@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { SignJWT } from 'jose';
 import { createApp } from '../src/app.js';
+import { createCorsPreflightResponse, getCorsHeaders } from '../src/cors.js';
 
 const jwtSecret = 'test-secret-with-more-than-thirty-two-bytes';
 const tenantId = '10101010-1010-4010-8010-101010101010';
@@ -763,4 +764,23 @@ test('CORS allows configured Admin origins and rejects unconfigured origins', as
     });
     assert.equal(rejected.status, 403);
   }, { allowedOrigins: ['https://admin.example.test'] });
+});
+
+test('Edge Function answers CORS preflight without initializing the eSign runtime', () => {
+  const allowedOrigins = new Set(['https://admin.example.test']);
+  const allowed = createCorsPreflightResponse(new Request('https://esign.example.test/api', {
+    method: 'OPTIONS',
+    headers: { origin: 'https://admin.example.test' }
+  }), allowedOrigins);
+
+  assert.equal(allowed?.status, 204);
+  assert.equal(allowed?.headers.get('access-control-allow-origin'), 'https://admin.example.test');
+  assert.match(allowed?.headers.get('access-control-allow-headers') ?? '', /\bapikey\b/i);
+
+  const rejected = createCorsPreflightResponse(new Request('https://esign.example.test/api', {
+    method: 'OPTIONS',
+    headers: { origin: 'https://untrusted.example.test' }
+  }), allowedOrigins);
+  assert.equal(rejected?.status, 403);
+  assert.deepEqual(getCorsHeaders('https://untrusted.example.test', allowedOrigins), {});
 });

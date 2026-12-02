@@ -1,5 +1,6 @@
 import serverless from "serverless-http";
 import { createApp } from "../../../services/esign-api/src/app.js";
+import { createCorsPreflightResponse, getCorsHeaders } from "../../../services/esign-api/src/cors.js";
 import { createEsignRuntime } from "../_shared/esign-runtime.ts";
 
 type LambdaEvent = {
@@ -84,6 +85,16 @@ function toResponse(result: LambdaResponse): Response {
 }
 
 Deno.serve(async (request) => {
+  const allowedOrigins = new Set(
+    (Deno.env.get("ESIGN_ALLOWED_ORIGINS") || "https://kdadks.com")
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean)
+  );
+  const corsHeaders = getCorsHeaders(request.headers.get("origin"), allowedOrigins);
+  const preflightResponse = createCorsPreflightResponse(request, allowedOrigins);
+  if (preflightResponse) return preflightResponse;
+
   try {
     const event = await toLambdaEvent(request);
     runtimePromise ??= createEsignRuntime();
@@ -98,14 +109,14 @@ Deno.serve(async (request) => {
     if (error instanceof PayloadTooLargeError) {
       return Response.json(
         { error: "PAYLOAD_TOO_LARGE", message: "Upload PDFs directly to private Storage instead." },
-        { status: 413, headers: { "Cache-Control": "no-store" } }
+        { status: 413, headers: { "Cache-Control": "no-store", ...corsHeaders } }
       );
     }
     runtimePromise = undefined;
     console.error("eSign Edge Function failed:", error);
     return Response.json(
       { error: "ESIGN_API_UNAVAILABLE", message: "The eSign API is temporarily unavailable" },
-      { status: 500, headers: { "Cache-Control": "no-store" } }
+      { status: 500, headers: { "Cache-Control": "no-store", ...corsHeaders } }
     );
   }
 });
