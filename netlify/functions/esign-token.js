@@ -1,6 +1,6 @@
 const {
   EsignAuthError,
-  authorizeContractSigning,
+  authorizeDocumentSigning,
   issueEsignToken
 } = require('./lib/esign-auth');
 
@@ -16,11 +16,14 @@ exports.handler = async (event) => {
   try {
     const body = JSON.parse(event.body || '{}');
     const tenantId = body.tenant_id;
-    const user = await authorizeContractSigning(event, tenantId);
+    const documentType = String(body.document_type || 'CONTRACT').toUpperCase();
+    const user = await authorizeDocumentSigning(event, tenantId, documentType);
     return {
       statusCode: 200,
       headers,
-      body: JSON.stringify({ ...issueEsignToken(user.id, tenantId) })
+      body: JSON.stringify({
+        ...issueEsignToken(user.id, tenantId, documentType, user.email)
+      })
     };
   } catch (error) {
     const statusCode = error instanceof EsignAuthError ? error.statusCode : 500;

@@ -24,6 +24,7 @@ import {
   FileSignature
 } from 'lucide-react';
 import { quoteService } from '../../services/quoteService';
+import { esignService } from '../../services/esignService';
 import { invoiceService } from '../../services/invoiceService';
 import { contractService } from '../../services/contractService';
 import type { ContractType, CreateContractData } from '../../types/contract';
@@ -88,6 +89,7 @@ const QuoteManagement: React.FC<QuoteManagementProps> = ({ onBackToDashboard }) 
   const [showQuotePreview, setShowQuotePreview] = useState(false);
   const [generatedQuoteNumber, setGeneratedQuoteNumber] = useState<string>('');
   const [statusDropdownOpen, setStatusDropdownOpen] = useState<string | null>(null);
+  const [signingQuoteId, setSigningQuoteId] = useState<string | null>(null);
 
   // Draft contract creation modal state
   const [showCreateContractModal, setShowCreateContractModal] = useState(false);
@@ -1045,7 +1047,7 @@ const QuoteManagement: React.FC<QuoteManagementProps> = ({ onBackToDashboard }) 
     }
   };
 
-  const handleDownloadQuote = async (quote: Quote) => {
+  const handleDownloadQuote = async (quote: Quote, forSigning = false) => {
     try {
       // Load full quote details and customer data if needed
       const [fullQuote, customersData] = await Promise.all([
@@ -1627,7 +1629,28 @@ const QuoteManagement: React.FC<QuoteManagementProps> = ({ onBackToDashboard }) 
       pdf.setTextColor(120, 120, 120);
       pdf.setFontSize(5.5);
       pdf.setFont('helvetica', 'normal');
-      pdf.text('This is a computer-generated quotation and does not require a signature.', 105, footerStartY + 7, { align: 'center' });
+      pdf.text(
+        forSigning
+          ? 'Sign below to accept this quotation.'
+          : 'This is a computer-generated quotation and does not require a signature.',
+        105,
+        footerStartY + 7,
+        { align: 'center' }
+      );
+
+      if (forSigning) {
+        pdf.addPage();
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(18);
+        pdf.text('Quotation acceptance', 20, 45);
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(10);
+        pdf.text(`Quote ${fullQuote.quote_number}`, 20, 58);
+        pdf.text(`Customer: ${customer.contact_person || customer.company_name || 'Customer'}`, 20, 68);
+        pdf.setFontSize(8);
+        pdf.text('{{Signature;role=Customer;type=signature}}', 20, 100);
+        pdf.text('Date: {{Date;role=Customer;type=date}}', 20, 114);
+      }
 
       // ========== APPLY BRANDING TO ADDITIONAL PAGES ==========
       // Page 1 already has branding applied at the start (and header overlay text drawn on it).
@@ -1640,12 +1663,89 @@ const QuoteManagement: React.FC<QuoteManagementProps> = ({ onBackToDashboard }) 
 
       // Save PDF
       const cleanFilename = `Quotation-${fullQuote.quote_number}-${customer.company_name || customer.contact_person || 'Customer'}.pdf`;
+      if (forSigning) {
+        return {
+          pdf: pdf.output('blob'),
+          fileName: cleanFilename.replace(/[^a-zA-Z0-9.-]/g, '_'),
+          customerName: customer.contact_person || customer.company_name || '',
+          customerEmail: customer.email?.trim() || ''
+        };
+      }
       pdf.save(cleanFilename.replace(/[^a-zA-Z0-9.-]/g, '_'));
       showSuccess('Quote PDF downloaded successfully!');
       
     } catch (error) {
       console.error('Failed to generate PDF:', error);
       showError(`Failed to generate PDF: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  };
+
+  const handleSendQuoteForSignature = async (quote: Quote) => {
+    if (!selectedCompany) {
+      showError('Select a company entity before sending a quote for signature');
+      return;
+    }
+    if (!['draft', 'sent'].includes(quote.status)) {
+      showError('Only draft or sent quotes can be sent for signature');
+      return;
+    }
+
+    setSigningQuoteId(quote.id);
+    try {
+      await esignService.authorizeDocument(selectedCompany.id, 'QUOTE');
+      const prepared = await handleDownloadQuote(quote, true);
+      if (!prepared?.pdf) {
+        throw new Error('The signing PDF could not be generated');
+      }
+      if (!prepared.customerEmail) {
+        throw new Error('Add a customer email address before sending this quote for signature');
+      }
+      await esignService.createSigningRequest({
+        tenantId: selectedCompany.id,
+        documentType: 'QUOTE',
+        title: `Quotation ${quote.quote_number}`,
+        sourceId: quote.id,
+        pdf: prepared.pdf,
+        fileName: prepared.fileName,
+        idempotencyKey: crypto.randomUUID(),
+        signers: [{
+          name: prepared.customerName || prepared.customerEmail,
+          email: prepared.customerEmail,
+          role: 'Customer',
+          signing_order: 1
+        }]
+      });
+      if (quote.status === 'draft') {
+        await quoteService.updateQuoteStatus(quote.id, 'sent');
+      }
+      const status = await esignService.getStatusByContract(
+        selectedCompany.id,
+        quote.id,
+        'QUOTE'
+      );
+      const inviteFailures: string[] = [];
+      for (const signer of status.signers.filter((item) => item.signing_url)) {
+        try {
+          await esignService.emailInvite(
+            selectedCompany.id,
+            status.id,
+            signer,
+            `Quotation ${quote.quote_number}`,
+            'QUOTE'
+          );
+        } catch {
+          inviteFailures.push(signer.email);
+        }
+      }
+      showSuccess(inviteFailures.length
+        ? `Quotation ${quote.quote_number} is ready, but invitation delivery failed for: ${inviteFailures.join(', ')}.`
+        : `Quotation ${quote.quote_number} sent for signature.`);
+      await loadData();
+    } catch (error) {
+      console.error('Failed to send quote for signature:', error);
+      showError(error instanceof Error ? error.message : 'Could not send this quote for signature');
+    } finally {
+      setSigningQuoteId(null);
     }
   };
 
@@ -1909,6 +2009,17 @@ const QuoteManagement: React.FC<QuoteManagementProps> = ({ onBackToDashboard }) 
                 >
                   <Download className="w-4 h-4" />
                 </button>
+                {['draft', 'sent'].includes(quote.status) && (
+                  <button
+                    onClick={() => void handleSendQuoteForSignature(quote)}
+                    disabled={signingQuoteId === quote.id}
+                    className="text-blue-600 hover:text-blue-900 disabled:opacity-50"
+                    title="Send quote for signature"
+                    aria-label={`Send quote ${quote.quote_number} for signature`}
+                  >
+                    <FileSignature className="w-4 h-4" />
+                  </button>
+                )}
                 {/* Status Change Dropdown */}
                 {quote.status !== 'converted' && quote.status !== 'expired' && (
                   <div className="relative">

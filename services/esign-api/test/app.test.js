@@ -104,6 +104,180 @@ test('DocuSeal send fails closed when the provider is not configured', async () 
   });
 });
 
+test('one-step contract request freezes, hashes, and submits company-first signers', async () => {
+  const contractId = '80808080-8080-4080-8080-808080808080';
+  const idempotencyKey = '90909090-9090-4090-8090-909090909090';
+  const token = await createToken({
+    email: 'owner@example.test',
+    document_type: 'CONTRACT'
+  });
+  const statements = [];
+  let uploadedKey;
+  const pool = createPool(async (sql, values) => {
+    statements.push({ sql, values });
+    if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK' || sql.includes('set_config')) {
+      return { rows: [], rowCount: 0 };
+    }
+    if (sql.includes('SELECT r.id AS request_id, r.document_id, r.status')) {
+      return { rows: [], rowCount: 0 };
+    }
+    if (sql.includes('SELECT event_hash')) return { rows: [], rowCount: 0 };
+    if (sql.includes('INSERT INTO esign.signing_requests')) {
+      return { rows: [], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 1 };
+  });
+  const storage = {
+    from: () => ({
+      upload: async (key, file, options) => {
+        uploadedKey = key;
+        assert.deepEqual(file, originalPdf);
+        assert.equal(options.contentType, 'application/pdf');
+        return { error: null };
+      }
+    })
+  };
+  let submissionRequest;
+  const docuseal = {
+    createSubmission: async (input) => {
+      submissionRequest = input;
+      return {
+        id: 'submission-123',
+        status: 'sent',
+        submitters: input.submitters.map((signer, index) => ({
+          id: index + 10,
+          external_id: signer.id,
+          status: 'sent',
+          embed_src: `https://docuseal.com/s/${index + 10}`
+        }))
+      };
+    },
+    getSigningUrl: (submitter) => submitter.embed_src
+  };
+  const multipart = new FormData();
+  multipart.set('document_type', 'CONTRACT');
+  multipart.set('source_type', 'CONTRACT');
+  multipart.set('source_id', contractId);
+  multipart.set('source_version', '1');
+  multipart.set('title', 'TEST_AGENT Contract');
+  multipart.set('idempotency_key', idempotencyKey);
+  multipart.set('signers', JSON.stringify([
+    {
+      name: 'Owner',
+      email: 'owner@example.test',
+      role: 'CompanySigner',
+      signing_order: 1,
+      user_id: actorId
+    },
+    {
+      name: 'Customer',
+      email: 'customer@example.test',
+      role: 'Customer',
+      signing_order: 2
+    }
+  ]));
+  multipart.set('file', new Blob([originalPdf], { type: 'application/pdf' }), 'contract.pdf');
+
+  await withServer(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/v1/esign/signing-requests`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: multipart
+    });
+    assert.equal(response.status, 201);
+    const result = await response.json();
+    assert.equal(result.status, 'SENT');
+    assert.equal(result.signers[0].role, 'CompanySigner');
+    assert.equal(result.signers[0].signing_url, 'https://docuseal.com/s/10');
+  }, {
+    pool,
+    storage,
+    adapters: { docuseal },
+    allowedOrigins: []
+  });
+
+  assert.match(uploadedKey, new RegExp(`^${tenantId}/[0-9a-f-]{36}/original\\.pdf$`));
+  assert.equal(submissionRequest.signingOrder, 'SEQUENTIAL');
+  assert.equal(submissionRequest.idempotencyKey, idempotencyKey);
+  assert.equal(submissionRequest.submitters[0].signerType, 'INTERNAL');
+  assert.equal(submissionRequest.submitters[0].requireEmail2fa, true);
+  const insertRequest = statements.find(({ sql }) => sql.includes('INSERT INTO esign.signing_requests'));
+  assert.equal(insertRequest.values[4], idempotencyKey);
+  assert.equal(statements.filter(({ sql }) => sql.includes('INSERT INTO esign.signers')).length, 2);
+});
+
+test('one-step quote request accepts the registry customer signer', async () => {
+  const quoteId = '81818181-8181-4181-8181-818181818181';
+  const token = await createToken({ document_type: 'QUOTE' });
+  let submissionRequest;
+  const pool = createPool(async (sql) => {
+    if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK' || sql.includes('set_config')) {
+      return { rows: [], rowCount: 0 };
+    }
+    if (sql.includes('SELECT r.id AS request_id, r.document_id, r.status')) {
+      return { rows: [], rowCount: 0 };
+    }
+    if (sql.includes('SELECT event_hash')) return { rows: [], rowCount: 0 };
+    return { rows: [], rowCount: 1 };
+  });
+  const storage = {
+    from: () => ({
+      upload: async () => ({ error: null })
+    })
+  };
+  const docuseal = {
+    createSubmission: async (input) => {
+      submissionRequest = input;
+      return {
+        id: 'quote-submission-123',
+        status: 'sent',
+        submitters: input.submitters.map((signer) => ({
+          id: 21,
+          external_id: signer.id,
+          status: 'sent',
+          embed_src: 'https://docuseal.com/s/21'
+        }))
+      };
+    },
+    getSigningUrl: (submitter) => submitter.embed_src
+  };
+  const multipart = new FormData();
+  multipart.set('document_type', 'QUOTE');
+  multipart.set('source_type', 'QUOTE');
+  multipart.set('source_id', quoteId);
+  multipart.set('title', 'TEST_AGENT Quote');
+  multipart.set('idempotency_key', '91919191-9191-4191-8191-919191919191');
+  multipart.set('signers', JSON.stringify([{
+    name: 'Customer',
+    email: 'customer@example.test',
+    role: 'Customer',
+    signing_order: 1
+  }]));
+  multipart.set('file', new Blob([originalPdf], { type: 'application/pdf' }), 'quote.pdf');
+
+  await withServer(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/v1/esign/signing-requests`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: multipart
+    });
+    assert.equal(response.status, 201);
+    const result = await response.json();
+    assert.equal(result.signers.length, 1);
+    assert.equal(result.signers[0].role, 'Customer');
+    assert.equal(result.signers[0].signing_url, 'https://docuseal.com/s/21');
+  }, {
+    pool,
+    storage,
+    adapters: { docuseal },
+    allowedOrigins: []
+  });
+
+  assert.equal(submissionRequest.submitters.length, 1);
+  assert.equal(submissionRequest.submitters[0].signerType, 'EXTERNAL');
+  assert.equal(submissionRequest.submitters[0].requireEmail2fa, false);
+});
+
 test('send creates a DocuSeal submission and returns signer links without inviting by email', async () => {
   const state = { requestStatus: 'DRAFT' };
   const docusealCalls = [];
@@ -343,7 +517,6 @@ test('completed DocuSeal submissions are copied to private storage before downlo
   const request = {
     id: requestId,
     request_status: 'SENT',
-    signature_level: 'SES',
     signing_order: 'SEQUENTIAL',
     provider: 'DOCUSEAL',
     provider_reference: '987',
@@ -356,7 +529,6 @@ test('completed DocuSeal submissions are copied to private storage before downlo
     email: 'signer@example.test',
     role: 'Signer1',
     signing_order: 1,
-    identity_status: 'PENDING',
     signing_status: 'PENDING'
   };
   const storedFiles = new Map([[document.original_storage_key, originalPdf]]);
@@ -371,7 +543,6 @@ test('completed DocuSeal submissions are copied to private storage before downlo
           ...document,
           request_id: request.id,
           request_status: request.request_status,
-          signature_level: request.signature_level,
           signing_order: request.signing_order,
           provider: request.provider,
           provider_reference: request.provider_reference,
@@ -393,14 +564,18 @@ test('completed DocuSeal submissions are copied to private storage before downlo
     }
     if (sql.includes('INSERT INTO esign.audit_logs')) {
       state.auditEvents.push({
-        previous_hash: values[6],
-        event_hash: values[7],
+        previous_hash: values[7],
+        event_hash: values[8],
         event_type: values[4]
       });
       return { rows: [], rowCount: 1 };
     }
-    if (sql.includes('UPDATE esign.signers SET signing_status')) {
+    if (sql.includes('UPDATE esign.signers')) {
       signer.signing_status = values[2];
+      signer.provider_submitter_id = values[3];
+      if (values[2] === 'SIGNED') {
+        signer.signed_at = values[4];
+      }
       return { rows: [], rowCount: 1 };
     }
     if (sql.includes('UPDATE esign.signing_requests SET status = $3')) {

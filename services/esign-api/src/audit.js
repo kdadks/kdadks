@@ -25,7 +25,8 @@ export async function appendAudit(client, {
   requestId = null,
   signerId = null,
   eventType,
-  eventData = {}
+  eventData = {},
+  dedupeKey = null
 }) {
   await client.query(
     `SELECT id
@@ -42,7 +43,8 @@ export async function appendAudit(client, {
       LIMIT 1`,
     [tenantId, documentId]
   );
-  const previousHash = previous.rows[0]?.event_hash ?? null;
+  const previousHash = previous.rows[0]?.event_hash
+    ?? '0'.repeat(64);
   const createdAt = new Date().toISOString();
   const event = {
     tenantId,
@@ -58,8 +60,8 @@ export async function appendAudit(client, {
   await client.query(
     `INSERT INTO esign.audit_logs
       (tenant_id, document_id, request_id, signer_id, event_type,
-       event_data, previous_hash, event_hash, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+       event_data, dedupe_key, previous_hash, event_hash, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
     [
       tenantId,
       documentId,
@@ -67,6 +69,7 @@ export async function appendAudit(client, {
       signerId,
       eventType,
       JSON.stringify(eventData),
+      dedupeKey,
       previousHash,
       eventHash,
       createdAt

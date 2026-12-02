@@ -1,6 +1,6 @@
 const {
   EsignAuthError,
-  authorizeContractSigning,
+  authorizeDocumentSigning,
   issueEsignToken
 } = require('./lib/esign-auth');
 
@@ -45,7 +45,8 @@ exports.handler = async (event) => {
 
   try {
     const body = JSON.parse(event.body || '{}');
-    const user = await authorizeContractSigning(event, body.tenant_id);
+    const documentType = String(body.document_type || 'CONTRACT').toUpperCase();
+    const user = await authorizeDocumentSigning(event, body.tenant_id, documentType);
     const { signer_email, signer_name, contract_title, signing_url } = body;
     if (
       typeof body.document_id !== 'string' ||
@@ -69,7 +70,12 @@ exports.handler = async (event) => {
       };
     }
 
-    const { token, api_base_url } = issueEsignToken(user.id, body.tenant_id);
+    const { token, api_base_url } = issueEsignToken(
+      user.id,
+      body.tenant_id,
+      documentType,
+      user.email
+    );
     const statusResponse = await fetch(
       `${api_base_url}/api/v1/esign/documents/${body.document_id}/status`,
       { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15000) }

@@ -39,10 +39,19 @@ production credentials.
 11. Simulate DocuSeal validation rejection, a network timeout/5xx during
     submission creation, malformed provider responses, signed-PDF retrieval
     failure, and storage/database failures. Confirm ambiguous create attempts
-    become `UNKNOWN` and are not automatically resubmitted.
+    become `UNKNOWN`, reconciliation binds only one exact provider match, and
+    requests are not automatically resubmitted.
 12. Exercise declined, expired, and cancelled submissions. Confirm they cannot
     be downloaded as completed documents.
-13. Delete all `TEST_AGENT_` test objects and rows from the isolated test
+13. Configure a webhook secret and send duplicate webhook callbacks. Confirm
+    callbacks only trigger an authoritative DocuSeal refresh, duplicate events
+    are no-ops, and completion writes one outbox event. Exercise outbox retries
+    and confirm exhausted events stop retrying at the configured attempt cap.
+14. Verify the document registry authorizes `CONTRACT` with owner-first
+    sequential signers and `QUOTE` with one external customer signer. Complete
+    both flows in the sandbox; confirm the outbox activates the contract and
+    accepts the quote.
+15. Delete all `TEST_AGENT_` test objects and rows from the isolated test
     environment and remove test submissions from the DocuSeal sandbox.
 
 Do not treat sandbox completion as legal validation or proof of an AES/QES

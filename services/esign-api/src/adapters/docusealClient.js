@@ -80,7 +80,7 @@ export class DocusealClient {
     return this.isAllowedDocumentUrl(signingUrl) ? signingUrl : null;
   }
 
-  async #request(path, { method = 'GET', body } = {}) {
+  async #request(path, { method = 'GET', body, idempotencyKey } = {}) {
     const isCreateRequest = method === 'POST';
     let response;
     try {
@@ -89,6 +89,7 @@ export class DocusealClient {
         headers: {
           'X-Auth-Token': this.apiKey,
           accept: 'application/json',
+          ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
           ...(body ? { 'content-type': 'application/json' } : {})
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
@@ -118,11 +119,20 @@ export class DocusealClient {
     }
   }
 
-  async createSubmission({ name, fileName, pdf, signingOrder, submitters }) {
+  async createSubmission({
+    name,
+    fileName,
+    pdf,
+    signingOrder,
+    submitters,
+    idempotencyKey,
+    expiresAt
+  }) {
     const response = await this.#request('submissions/pdf', {
       method: 'POST',
       body: {
         name,
+        ...(expiresAt ? { expire_at: expiresAt } : {}),
         order: signingOrder === 'PARALLEL' ? 'random' : 'preserved',
         send_email: false,
         documents: [{ name: fileName, file: pdf.toString('base64') }],
@@ -132,9 +142,11 @@ export class DocusealClient {
           role: submitter.role,
           order: submitter.signingOrder - 1,
           external_id: submitter.id,
+          ...(submitter.requireEmail2fa ? { require_email_2fa: true } : {}),
           send_email: false
         }))
-      }
+      },
+      idempotencyKey
     });
 
     if (
@@ -151,6 +163,13 @@ export class DocusealClient {
 
   async getSubmission(submissionId) {
     return this.#request(`submissions/${encodeURIComponent(submissionId)}`);
+  }
+
+  async listSubmissions({ query, after, limit = 100 } = {}) {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (query) params.set('q', query);
+    if (after) params.set('after', String(after));
+    return this.#request(`submissions?${params.toString()}`);
   }
 
   async getSubmissionDocuments(submissionId) {

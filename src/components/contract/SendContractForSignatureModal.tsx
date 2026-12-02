@@ -46,6 +46,8 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
   const [emailingSignerId, setEmailingSignerId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [emailFailures, setEmailFailures] = useState<string[]>([]);
+  const [actorEmail, setActorEmail] = useState('');
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
   const completionSyncStarted = useRef(false);
 
   const refreshStatus = async (showErrors = true) => {
@@ -76,6 +78,12 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
   }, [company.id, contract.id]);
 
   useEffect(() => {
+    void esignService.getAuthenticatedActor()
+      .then((actor) => setActorEmail(actor.email))
+      .catch(() => setActorEmail(''));
+  }, []);
+
+  useEffect(() => {
     if (documentStatus?.status !== 'COMPLETED' || completionSyncStarted.current) return;
     completionSyncStarted.current = true;
     const syncContractSignatures = async () => {
@@ -100,15 +108,23 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
   }, [documentStatus?.status, contract.id, contract.signed_by_party_a, contract.signed_by_party_b, onSuccess]);
 
   const handleSend = async () => {
+    let actor: { id: string; email: string };
+    try {
+      actor = await esignService.getAuthenticatedActor();
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Could not verify the signed-in user');
+      return;
+    }
     const preparedSigners = signers.map((signer, index) => ({
       name: index === 0 ? contract.party_a_name : contract.party_b_name,
-      email: signer.email.trim(),
-      role: `Signer${index + 1}`,
-      signing_order: index + 1
+      email: index === 0 ? actor.email : signer.email.trim(),
+      role: index === 0 ? 'CompanySigner' : 'Customer',
+      signing_order: index + 1,
+      ...(index === 0 ? { user_id: actor.id } : {})
     }));
     const needsSignerSetup = !documentStatus?.signers.length;
-    if (needsSignerSetup && preparedSigners.some((signer) =>
-      !signer.name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signer.email)
+    if (needsSignerSetup && preparedSigners.some((signer, index) =>
+    !signer.name || (index > 0 && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signer.email))
     )) {
       setErrorMessage('Enter a valid name and email address for every signer.');
       return;
@@ -126,35 +142,52 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
     setErrorMessage('');
     setEmailFailures([]);
     try {
+      if (!documentStatus?.id) {
+        await esignService.authorizeDocument(company.id, 'CONTRACT');
+      }
       let documentId = documentStatus?.id;
+      const failedInvites: string[] = [];
       if (!documentId) {
         const pdf = await generateContractPDF(contract, company, {
           docusealSigners: preparedSigners.map(({ name, role }) => ({ name, role }))
         });
         const filename = `${contract.contract_number}_${contract.party_b_name.replace(/\s+/g, '_')}.pdf`;
-        const document = await esignService.uploadContract(
-          company.id,
-          contract.id,
-          contract.contract_title,
-          pdf.output('blob'),
-          filename
-        );
-        documentId = document.id;
-      }
-
-      if (needsSignerSetup) {
-        await esignService.addSigners(company.id, documentId, preparedSigners, 'SEQUENTIAL');
-      }
-      const response = await esignService.send(company.id, documentId);
-      const failedInvites: string[] = [];
-      for (const signer of response.signers) {
-        try {
-          await esignService.emailInvite(company.id, documentId, signer, contract.contract_title);
-        } catch {
-          failedInvites.push(signer.email);
+        const request = await esignService.createSigningRequest({
+          tenantId: company.id,
+          documentType: 'CONTRACT',
+          title: contract.contract_title,
+          sourceId: contract.id,
+          pdf: pdf.output('blob'),
+          fileName: filename,
+          idempotencyKey,
+          signers: preparedSigners
+        });
+        documentId = request.document_id;
+        for (const signer of request.signers.filter((item) => item.signing_url)) {
+          try {
+            await esignService.emailInvite(company.id, documentId, signer, contract.contract_title);
+          } catch {
+            failedInvites.push(signer.email);
+          }
         }
+        setEmailFailures(failedInvites);
+      } else {
+        if (needsSignerSetup) {
+          await esignService.addSigners(company.id, documentId, preparedSigners, 'SEQUENTIAL');
+        }
+        const response = await esignService.send(company.id, documentId);
+        for (const signer of response.signers.filter((item) => item.signing_url)) {
+          try {
+            await esignService.emailInvite(company.id, documentId, signer, contract.contract_title);
+          } catch {
+            failedInvites.push(signer.email);
+          }
+        }
+        setEmailFailures(failedInvites);
       }
-      setEmailFailures(failedInvites);
+      if (!documentId) {
+        throw new Error('The signing request was created without a document reference');
+      }
       const status = await esignService.getStatusByContract(company.id, contract.id);
       setDocumentStatus(status);
       onSuccess(failedInvites.length
@@ -317,13 +350,14 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
                     <span className="mb-2 block text-xs text-gray-500">{signerRole}</span>
                     <span className="mb-1 block text-gray-700">Email</span>
                     <input
-                      value={signer.email}
+                      value={index === 0 ? actorEmail : signer.email}
                       onChange={(event) => setSigners((current) => current.map((item, signerIndex) =>
                         signerIndex === index ? { email: event.target.value } : item
                       ))}
                       className="w-full rounded border px-3 py-2"
                       type="email"
                       maxLength={320}
+                      disabled={index === 0}
                     />
                   </label>
                 );

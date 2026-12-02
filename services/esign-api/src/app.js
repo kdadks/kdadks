@@ -1,10 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import express from 'express';
 import helmet from 'helmet';
 import multer from 'multer';
 import { jwtVerify } from 'jose';
 import { DocusealApiError } from './adapters/docusealClient.js';
 import { appendAudit } from './audit.js';
+import { getDocumentType } from './documentTypes.js';
 import { validatePdfUpload, sha256 } from './pdf.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -58,7 +59,14 @@ function requireIdentity(config) {
       ) {
         throw httpError(401, 'INVALID_TOKEN', 'The bearer token is invalid or expired');
       }
-      req.esignIdentity = { tenantId: payload.tenant_id, actorId: payload.sub };
+      req.esignIdentity = {
+        tenantId: payload.tenant_id,
+        actorId: payload.sub,
+        actorEmail: typeof payload.email === 'string' ? payload.email.toLowerCase() : null,
+        documentType: typeof payload.document_type === 'string'
+          ? payload.document_type.toUpperCase()
+          : null
+      };
       next();
     } catch (error) {
       next(error.status
@@ -96,17 +104,31 @@ function unavailableIntegration(res) {
   });
 }
 
+function extractWebhookSubmissionReference(payload) {
+  const candidates = [
+    payload?.data?.submission?.id,
+    payload?.submission?.id,
+    payload?.data?.submission_id,
+    payload?.submission_id
+  ];
+  const value = candidates.find((candidate) =>
+    typeof candidate === 'string' || Number.isInteger(candidate)
+  );
+  return value == null ? null : String(value);
+}
+
 async function getDocumentContext(client, tenantId, documentId) {
   const result = await client.query(
     `SELECT d.id, d.title, d.status AS document_status, d.created_at, d.completed_at,
             d.original_storage_key, d.original_sha256,
-            d.signed_storage_key, d.signed_sha256,
+            d.signed_storage_key, d.signed_sha256, d.source_type, d.source_id,
+            d.document_type,
             r.id AS request_id, r.status AS request_status,
-            r.signature_level, r.signing_order, r.provider,
+            r.signing_order, r.provider,
             r.provider_reference, r.expires_at, r.created_at AS request_created_at
        FROM esign.documents d
        LEFT JOIN LATERAL (
-         SELECT id, status, signature_level, signing_order, provider,
+         SELECT id, status, signing_order, provider,
                 provider_reference, expires_at, created_at
            FROM esign.signing_requests
           WHERE tenant_id = d.tenant_id AND document_id = d.id
@@ -139,13 +161,15 @@ async function getDocumentContext(client, tenantId, documentId) {
       original_storage_key: row.original_storage_key,
       original_sha256: row.original_sha256,
       signed_storage_key: row.signed_storage_key,
-      signed_sha256: row.signed_sha256
+      signed_sha256: row.signed_sha256,
+      source_type: row.source_type,
+      source_id: row.source_id,
+      document_type: row.document_type
     },
     request: row.request_id
       ? {
         id: row.request_id,
         status: row.request_status,
-        signature_level: row.signature_level,
         signing_order: row.signing_order,
         provider: row.provider,
         provider_reference: row.provider_reference,
@@ -170,6 +194,8 @@ function mapDocusealSubmission(submission, localSigners, docuseal) {
   }
 
   const signerStatuses = new Map();
+  const providerSubmitterIds = new Map();
+  const signedAtBySigner = new Map();
   const signingUrls = new Map();
   for (const signer of localSigners) {
     const remote = remoteSigners.get(signer.id);
@@ -184,7 +210,13 @@ function mapDocusealSubmission(submission, localSigners, docuseal) {
       ? 'SIGNED'
       : status === 'declined'
         ? 'DECLINED'
-        : 'PENDING');
+        : status === 'opened'
+          ? 'OPENED'
+          : 'PENDING');
+    providerSubmitterIds.set(signer.id, String(remote.id ?? signer.id));
+    if (remote.completed_at) {
+      signedAtBySigner.set(signer.id, remote.completed_at);
+    }
 
     const invited = ['sent', 'opened'].includes(status) || Boolean(remote.sent_at || remote.opened_at);
     const signingUrl = docuseal.getSigningUrl(remote);
@@ -227,7 +259,13 @@ function mapDocusealSubmission(submission, localSigners, docuseal) {
   if (!['SENT', 'IN_PROGRESS'].includes(requestStatus)) {
     signingUrls.clear();
   }
-  return { requestStatus, signerStatuses, signingUrls };
+  return {
+    requestStatus,
+    signerStatuses,
+    providerSubmitterIds,
+    signedAtBySigner,
+    signingUrls
+  };
 }
 
 async function loadCompletedPdf(docuseal, submissionId) {
@@ -258,7 +296,7 @@ async function loadCompletedPdf(docuseal, submissionId) {
   return pdf;
 }
 
-async function refreshDocusealStatus({
+export async function refreshDocusealStatus({
   pool,
   storage,
   config,
@@ -340,9 +378,20 @@ async function refreshDocusealStatus({
       }
       for (const [signerId, signerStatus] of providerState.signerStatuses) {
         await client.query(
-          `UPDATE esign.signers SET signing_status = $3
+          `UPDATE esign.signers
+             SET signing_status = $3,
+                 provider_submitter_id = COALESCE($4, provider_submitter_id),
+                 signed_at = CASE WHEN $3 = 'SIGNED'
+                   THEN COALESCE(signed_at, $5::timestamptz)
+                   ELSE signed_at END
             WHERE tenant_id = $1 AND id = $2`,
-          [identity.tenantId, signerId, signerStatus]
+          [
+            identity.tenantId,
+            signerId,
+            signerStatus,
+            providerState.providerSubmitterIds.get(signerId) ?? null,
+            providerState.signedAtBySigner.get(signerId) ?? null
+          ]
         );
       }
       const documentStatus = providerState.requestStatus;
@@ -378,6 +427,29 @@ async function refreshDocusealStatus({
             signedDocumentSha256: signedSha256 ?? context.document.signed_sha256 ?? null
           }
         });
+      }
+      if (
+        providerState.requestStatus === 'COMPLETED' &&
+        current.request.status !== 'COMPLETED'
+      ) {
+        await client.query(
+          `INSERT INTO esign.outbox
+             (tenant_id, document_id, event_type, payload)
+           VALUES ($1, $2, 'document.completed', $3)`,
+          [
+            identity.tenantId,
+            documentId,
+            JSON.stringify({
+              documentId,
+              requestId: request.id,
+              providerReference: request.provider_reference,
+              documentType: current.document.document_type,
+              sourceType: current.document.source_type,
+              sourceId: current.document.source_id,
+              signedSha256: signedSha256 ?? context.document.signed_sha256 ?? null
+            })
+          ]
+        );
       }
     });
     if (anotherRefreshStoredPdf && signedStorageKey) {
@@ -460,6 +532,103 @@ export function createApp({ pool, storage, config, adapters = null }) {
     next();
   });
   app.use(helmet());
+  app.post(
+    '/api/v1/esign/webhooks/docuseal',
+    express.raw({ type: 'application/json', limit: '1mb' }),
+    async (req, res, next) => {
+      try {
+        const expected = Buffer.from(config.webhookSecret ?? '', 'utf8');
+        const actual = Buffer.from(req.get('x-esign-webhook-secret') ?? '', 'utf8');
+        if (!expected.length || expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+          throw httpError(401, 'WEBHOOK_UNAUTHORIZED', 'Webhook authentication failed');
+        }
+        if (!Buffer.isBuffer(req.body)) {
+          throw httpError(400, 'INVALID_WEBHOOK', 'Expected a JSON webhook body');
+        }
+        let payload;
+        try {
+          payload = JSON.parse(req.body.toString('utf8'));
+        } catch {
+          throw httpError(400, 'INVALID_WEBHOOK', 'Webhook body must contain valid JSON');
+        }
+        const providerReference = extractWebhookSubmissionReference(payload);
+        if (!providerReference) {
+          throw httpError(400, 'INVALID_WEBHOOK', 'Webhook does not contain a submission reference');
+        }
+        const eventType = String(payload.event_type ?? payload.event ?? payload.type ?? 'unknown');
+        const providerEventId = String(
+          payload.event_id ??
+          payload.webhook_id ??
+          createHash('sha256').update(req.body).digest('hex')
+        );
+        const tenantResult = await pool.query(
+          'SELECT esign.tenant_for_provider_reference($1) AS tenant_id',
+          [providerReference]
+        );
+        const tenantId = tenantResult.rows[0]?.tenant_id;
+        if (!tenantId) {
+          throw httpError(404, 'SUBMISSION_NOT_FOUND', 'No eSign request matches this provider submission');
+        }
+        const identity = { tenantId, actorId: tenantId };
+        const shouldProcess = await inTenantTransaction(pool, identity, async (client) => {
+          const event = await client.query(
+            `INSERT INTO esign.provider_events
+              (tenant_id, provider, provider_event_id, event_type, payload)
+             VALUES ($1, 'DOCUSEAL', $2, $3, $4)
+             ON CONFLICT (tenant_id, provider, provider_event_id) DO NOTHING
+             RETURNING id`,
+            [tenantId, providerEventId, eventType, JSON.stringify(payload)]
+          );
+          if (event.rowCount) return true;
+          const existing = await client.query(
+            `SELECT processed_at FROM esign.provider_events
+              WHERE tenant_id = $1 AND provider = 'DOCUSEAL' AND provider_event_id = $2`,
+            [tenantId, providerEventId]
+          );
+          return existing.rows[0]?.processed_at == null;
+        });
+        if (!shouldProcess) {
+          res.status(202).json({ received: true, duplicate: true });
+          return;
+        }
+        if (!adapters?.docuseal) {
+          throw httpError(503, 'INTEGRATION_NOT_CONFIGURED', 'DocuSeal is not configured');
+        }
+        const document = await inTenantTransaction(pool, identity, async (client) => {
+          const result = await client.query(
+            `SELECT document_id
+               FROM esign.signing_requests
+              WHERE tenant_id = $1 AND provider = 'DOCUSEAL'
+                AND provider_reference = $2
+              LIMIT 1`,
+            [tenantId, providerReference]
+          );
+          return result.rows[0]?.document_id;
+        });
+        if (!document) {
+          throw httpError(404, 'SUBMISSION_NOT_FOUND', 'The provider submission is no longer linked');
+        }
+        await refreshDocusealStatus({
+          pool,
+          storage,
+          config,
+          docuseal: adapters.docuseal,
+          identity,
+          documentId: document
+        });
+        await inTenantTransaction(pool, identity, async (client) => {
+          await client.query(
+            `UPDATE esign.provider_events SET processed_at = NOW()
+              WHERE tenant_id = $1 AND provider = 'DOCUSEAL' AND provider_event_id = $2`,
+            [tenantId, providerEventId]
+          );
+        });
+        res.status(202).json({ received: true, reconciled: true });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/health', async (req, res, next) => {
@@ -472,6 +641,319 @@ export function createApp({ pool, storage, config, adapters = null }) {
   });
 
   router.use(authenticate);
+
+  router.post('/signing-requests', upload.single('file'), async (req, res, next) => {
+    let storageKey;
+    try {
+      const docuseal = adapters?.docuseal;
+      if (!docuseal) return unavailableIntegration(res);
+      const documentType = typeof req.body.document_type === 'string'
+        ? req.body.document_type.toUpperCase()
+        : '';
+      const definition = getDocumentType(documentType);
+      if (!definition || req.esignIdentity.documentType !== documentType) {
+        throw httpError(403, 'DOCUMENT_TYPE_NOT_AUTHORIZED', 'This token is not authorized for this document type');
+      }
+
+      const title = typeof req.body.title === 'string' ? req.body.title.trim() : '';
+      if (!title || title.length > 250) {
+        throw httpError(400, 'INVALID_TITLE', 'title must contain 1 to 250 characters');
+      }
+      const sourceId = req.body.source_id || null;
+      if (!sourceId || !UUID_PATTERN.test(sourceId)) {
+        throw httpError(400, 'INVALID_SOURCE_ID', 'A valid source_id UUID is required');
+      }
+      const sourceType = req.body.source_type || definition.sourceType;
+      if (sourceId && sourceType !== definition.sourceType) {
+        throw httpError(400, 'INVALID_SOURCE_TYPE', 'source_type does not match the document type');
+      }
+      const sourceVersion = Number(req.body.source_version ?? 1);
+      if (!Number.isInteger(sourceVersion) || sourceVersion < 1) {
+        throw httpError(400, 'INVALID_SOURCE_VERSION', 'source_version must be a positive integer');
+      }
+      const externalReference = req.body.external_reference || sourceId;
+      if (externalReference && !UUID_PATTERN.test(externalReference)) {
+        throw httpError(400, 'INVALID_EXTERNAL_REFERENCE', 'external_reference must be a UUID');
+      }
+
+      let signerInputs;
+      try {
+        signerInputs = JSON.parse(req.body.signers || '[]');
+      } catch {
+        throw httpError(400, 'INVALID_SIGNERS', 'signers must be a JSON array');
+      }
+      if (!Array.isArray(signerInputs) || signerInputs.length !== definition.roles.length) {
+        throw httpError(400, 'INVALID_SIGNERS', 'Provide exactly the registered signer roles for this document type');
+      }
+      const preparedSigners = definition.roles.map((roleDefinition, index) => {
+        const input = signerInputs[index];
+        const name = typeof input?.name === 'string' ? input.name.trim() : '';
+        const email = typeof input?.email === 'string' ? input.email.trim().toLowerCase() : '';
+        if (
+          input?.role !== roleDefinition.role ||
+          input?.signing_order !== roleDefinition.order ||
+          !name ||
+          name.length > 200 ||
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+          email.length > 320
+        ) {
+          throw httpError(400, 'INVALID_SIGNER', `Signer ${index + 1} does not match the ${documentType} role registry`);
+        }
+        if (
+          roleDefinition.signerType === 'INTERNAL' &&
+          (!req.esignIdentity.actorEmail ||
+            email !== req.esignIdentity.actorEmail ||
+            input.user_id !== req.esignIdentity.actorId)
+        ) {
+          throw httpError(403, 'INTERNAL_SIGNER_MISMATCH', 'The internal signer must be the authenticated user');
+        }
+        return {
+          id: randomUUID(),
+          name,
+          email,
+          role: roleDefinition.role,
+          signingOrder: roleDefinition.order,
+          signerType: roleDefinition.signerType,
+          userId: roleDefinition.signerType === 'INTERNAL' ? req.esignIdentity.actorId : null,
+          requireEmail2fa: definition.requireEmail2fa
+        };
+      });
+
+      const idempotencyKey =
+        req.get('idempotency-key') || req.body.idempotency_key || randomUUID();
+      if (!UUID_PATTERN.test(idempotencyKey)) {
+        throw httpError(400, 'INVALID_IDEMPOTENCY_KEY', 'idempotency_key must be a UUID');
+      }
+      const prior = await inTenantTransaction(pool, req.esignIdentity, async (client) => {
+        const result = await client.query(
+          `SELECT r.id AS request_id, r.document_id, r.status
+             FROM esign.signing_requests r
+            WHERE r.tenant_id = $1 AND r.idempotency_key = $2`,
+          [req.esignIdentity.tenantId, idempotencyKey]
+        );
+        return result.rows[0] ?? null;
+      });
+      if (prior) {
+        if (prior.status === 'UNKNOWN' || prior.status === 'SUBMITTING') {
+          throw httpError(409, 'SIGNING_REQUEST_RECONCILIATION_REQUIRED', 'This idempotency key already has an unresolved request');
+        }
+        res.status(200).json({
+          document_id: prior.document_id,
+          request_id: prior.request_id,
+          status: prior.status,
+          replayed: true
+        });
+        return;
+      }
+
+      const pdfCheck = validatePdfUpload(req.file);
+      if (!pdfCheck.valid) {
+        throw httpError(400, pdfCheck.error, 'Upload a valid PDF document');
+      }
+      const { tenantId, actorId } = req.esignIdentity;
+      const documentId = randomUUID();
+      const requestId = randomUUID();
+      const originalSha256 = sha256(req.file.buffer);
+      const now = new Date();
+      const expiresAt = new Date(now.getTime() + definition.expiryDays * 86400000);
+      const retentionUntil = new Date(now.getTime() + definition.retentionDays * 86400000)
+        .toISOString()
+        .slice(0, 10);
+      storageKey = `${tenantId}/${documentId}/original.pdf`;
+      const uploadResult = await storage.from(config.storageBucket).upload(
+        storageKey,
+        req.file.buffer,
+        { contentType: 'application/pdf', upsert: false }
+      );
+      if (uploadResult.error) {
+        throw httpError(502, 'DOCUMENT_STORAGE_FAILED', 'The original PDF could not be stored');
+      }
+
+      try {
+        await inTenantTransaction(pool, req.esignIdentity, async (client) => {
+          await client.query(
+            `INSERT INTO esign.tenant_registry (tenant_id)
+             VALUES ($1) ON CONFLICT DO NOTHING`,
+            [tenantId]
+          );
+          await client.query(
+            `INSERT INTO esign.documents
+              (id, tenant_id, title, original_storage_key, original_sha256,
+               external_reference, source_type, source_id, source_version,
+               document_type, retention_until, created_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+            [
+              documentId,
+              tenantId,
+              title,
+              storageKey,
+              originalSha256,
+              externalReference,
+              sourceId ? sourceType : null,
+              sourceId,
+              sourceId ? sourceVersion : null,
+              documentType,
+              retentionUntil,
+              actorId
+            ]
+          );
+          await client.query(
+            `INSERT INTO esign.signing_requests
+              (id, tenant_id, document_id, signature_level, mode, signing_order,
+               provider, idempotency_key, status, expires_at)
+             VALUES ($1, $2, $3, 'SES', $4, 'SEQUENTIAL', 'DOCUSEAL', $5, 'SUBMITTING', $6)`,
+            [requestId, tenantId, documentId, definition.mode, idempotencyKey, expiresAt.toISOString()]
+          );
+          for (const signer of preparedSigners) {
+            await client.query(
+              `INSERT INTO esign.signers
+                (id, tenant_id, request_id, name, email, role, signing_order,
+                 signer_type, user_id)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+              [
+                signer.id,
+                tenantId,
+                requestId,
+                signer.name,
+                signer.email,
+                signer.role,
+                signer.signingOrder,
+                signer.signerType,
+                signer.userId
+              ]
+            );
+          }
+          await appendAudit(client, {
+            tenantId,
+            documentId,
+            requestId,
+            eventType: 'SIGNING_REQUEST_CREATED',
+            eventData: {
+              documentType,
+              mode: definition.mode,
+              originalSha256,
+              idempotencyKey,
+              signerCount: preparedSigners.length
+            }
+          });
+        });
+      } catch (error) {
+        const cleanup = await storage.from(config.storageBucket).remove([storageKey]);
+        if (cleanup.error) console.error('Failed to remove orphaned eSign upload:', cleanup.error.message);
+        throw error;
+      }
+
+      let submission;
+      try {
+        submission = await docuseal.createSubmission({
+          name: title,
+          fileName: `${documentId}.pdf`,
+          pdf: req.file.buffer,
+          signingOrder: 'SEQUENTIAL',
+          idempotencyKey,
+          expiresAt: expiresAt.toISOString(),
+          submitters: preparedSigners
+        });
+      } catch (error) {
+        const unknown = error.mayHaveCreated === true;
+        await inTenantTransaction(pool, req.esignIdentity, async (client) => {
+          await client.query(
+            `UPDATE esign.signing_requests SET status = $3
+              WHERE tenant_id = $1 AND id = $2`,
+            [tenantId, requestId, unknown ? 'UNKNOWN' : 'DRAFT']
+          );
+          await client.query(
+            `UPDATE esign.documents SET status = $3
+              WHERE tenant_id = $1 AND id = $2`,
+            [tenantId, documentId, unknown ? 'IN_PROGRESS' : 'DRAFT']
+          );
+          await appendAudit(client, {
+            tenantId,
+            documentId,
+            requestId,
+            eventType: unknown ? 'DOCUSEAL_SUBMISSION_OUTCOME_UNKNOWN' : 'DOCUSEAL_SUBMISSION_REJECTED',
+            eventData: { idempotencyKey }
+          });
+        });
+        throw httpError(
+          unknown ? 503 : 502,
+          unknown ? 'DOCUSEAL_SUBMISSION_OUTCOME_UNKNOWN' : 'DOCUSEAL_SUBMISSION_FAILED',
+          unknown
+            ? 'DocuSeal may have accepted the request. Reconcile it before retrying.'
+            : 'DocuSeal rejected the signing request.'
+        );
+      }
+
+      const providerReference = String(submission.id);
+      let initialState = mapDocusealSubmission(submission, preparedSigners, docuseal);
+      if (initialState.signingUrls.size === 0) {
+        const refreshedSubmission = await docuseal.getSubmission(providerReference);
+        initialState = mapDocusealSubmission(refreshedSubmission, preparedSigners, docuseal);
+      }
+      await inTenantTransaction(pool, req.esignIdentity, async (client) => {
+        await client.query(
+          `UPDATE esign.signing_requests
+              SET status = 'SENT', provider_reference = $3
+            WHERE tenant_id = $1 AND id = $2 AND status = 'SUBMITTING'`,
+          [tenantId, requestId, providerReference]
+        );
+        await client.query(
+          `UPDATE esign.documents SET status = 'SENT'
+            WHERE tenant_id = $1 AND id = $2`,
+          [tenantId, documentId]
+        );
+        await client.query(
+          `INSERT INTO esign.provider_reference_map
+            (provider, provider_reference, tenant_id, request_id)
+           VALUES ('DOCUSEAL', $1, $2, $3)
+           ON CONFLICT (provider, provider_reference)
+           DO UPDATE SET tenant_id = EXCLUDED.tenant_id, request_id = EXCLUDED.request_id`,
+          [providerReference, tenantId, requestId]
+        );
+        for (const signer of preparedSigners) {
+          const remote = submission.submitters.find((item) => item.external_id === signer.id);
+          if (!remote) continue;
+          await client.query(
+            `UPDATE esign.signers
+                SET provider_submitter_id = $3, signing_status = $4
+              WHERE tenant_id = $1 AND id = $2`,
+            [
+              tenantId,
+              signer.id,
+              String(remote.id ?? signer.id),
+              initialState.signerStatuses.get(signer.id) ?? 'PENDING'
+            ]
+          );
+        }
+        await appendAudit(client, {
+          tenantId,
+          documentId,
+          requestId,
+          eventType: 'DOCUSEAL_SUBMISSION_CREATED',
+          eventData: { providerReference, idempotencyKey }
+        });
+      });
+
+      res.status(201).json({
+        document_id: documentId,
+        request_id: requestId,
+        status: 'SENT',
+        provider: 'DOCUSEAL',
+        signers: preparedSigners.map((signer) => ({
+          id: signer.id,
+          name: signer.name,
+          email: signer.email,
+          role: signer.role,
+          signing_status: initialState.signerStatuses.get(signer.id) ?? 'PENDING',
+          ...(initialState.signingUrls.has(signer.id)
+            ? { signing_url: initialState.signingUrls.get(signer.id) }
+            : {})
+        }))
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
 
   router.post('/documents', upload.single('file'), async (req, res, next) => {
     let storageKey;
@@ -504,6 +986,11 @@ export function createApp({ pool, storage, config, adapters = null }) {
 
       try {
         const document = await inTenantTransaction(pool, req.esignIdentity, async (client) => {
+          await client.query(
+            `INSERT INTO esign.tenant_registry (tenant_id)
+             VALUES ($1) ON CONFLICT DO NOTHING`,
+            [tenantId]
+          );
           const inserted = await client.query(
             `INSERT INTO esign.documents
               (id, tenant_id, title, original_storage_key, original_sha256,
@@ -615,8 +1102,8 @@ export function createApp({ pool, storage, config, adapters = null }) {
         const requestId = randomUUID();
         await client.query(
           `INSERT INTO esign.signing_requests
-            (id, tenant_id, document_id, signature_level, signing_order)
-           VALUES ($1, $2, $3, 'SES', $4)`,
+            (id, tenant_id, document_id, signing_order)
+           VALUES ($1, $2, $3, $4)`,
           [requestId, tenantId, documentId, signingOrder]
         );
         const createdSigners = [];
@@ -821,6 +1308,13 @@ export function createApp({ pool, storage, config, adapters = null }) {
             [req.esignIdentity.tenantId, reservation.request.id, String(submission.id)]
           );
           await client.query(
+            `INSERT INTO esign.provider_reference_map
+              (provider, provider_reference, tenant_id, request_id)
+             VALUES ('DOCUSEAL', $1, $2, $3)
+             ON CONFLICT (provider, provider_reference) DO NOTHING`,
+            [String(submission.id), req.esignIdentity.tenantId, reservation.request.id]
+          );
+          await client.query(
             `UPDATE esign.documents SET status = 'SENT'
               WHERE tenant_id = $1 AND id = $2`,
             [req.esignIdentity.tenantId, documentId]
@@ -841,6 +1335,13 @@ export function createApp({ pool, storage, config, adapters = null }) {
                   SET status = 'UNKNOWN', provider = 'DOCUSEAL', provider_reference = $3
                 WHERE tenant_id = $1 AND id = $2 AND status = 'SUBMITTING'`,
               [req.esignIdentity.tenantId, reservation.request.id, String(submission.id)]
+            );
+            await client.query(
+              `INSERT INTO esign.provider_reference_map
+                (provider, provider_reference, tenant_id, request_id)
+               VALUES ('DOCUSEAL', $1, $2, $3)
+               ON CONFLICT (provider, provider_reference) DO NOTHING`,
+              [String(submission.id), req.esignIdentity.tenantId, reservation.request.id]
             );
             await client.query(
               `UPDATE esign.documents SET status = 'IN_PROGRESS'
@@ -919,7 +1420,9 @@ export function createApp({ pool, storage, config, adapters = null }) {
         const result = await client.query(
           `SELECT id
              FROM esign.documents
-            WHERE tenant_id = $1 AND external_reference = $2`,
+             WHERE tenant_id = $1 AND external_reference = $2
+             ORDER BY created_at DESC
+             LIMIT 1`,
           [req.esignIdentity.tenantId, reference]
         );
         return result.rows[0]?.id;

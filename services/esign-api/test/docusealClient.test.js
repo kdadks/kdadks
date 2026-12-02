@@ -5,7 +5,7 @@ import { DocusealApiError, DocusealClient } from '../src/adapters/docusealClient
 const apiKey = 'sandbox-api-key';
 const signerId = '30303030-3030-4030-8030-303030303030';
 
-test('DocuSeal PDF submissions use X-Auth-Token, signer roles, and disable provider emails', async () => {
+test('DocuSeal PDF submissions set expiry, idempotency and optional email 2FA', async () => {
   let request;
   const client = new DocusealClient({
     baseUrl: 'https://api.docuseal.com',
@@ -25,20 +25,25 @@ test('DocuSeal PDF submissions use X-Auth-Token, signer roles, and disable provi
     fileName: 'contract.pdf',
     pdf: Buffer.from('%PDF-1.7\n'),
     signingOrder: 'SEQUENTIAL',
+    idempotencyKey: '70707070-7070-4070-8070-707070707070',
+    expiresAt: '2027-01-01T00:00:00.000Z',
     submitters: [{
       id: signerId,
       name: 'Test Signer',
       email: 'signer@example.test',
       role: 'Signer1',
-      signingOrder: 1
+      signingOrder: 1,
+      requireEmail2fa: true
     }]
   });
 
   assert.equal(result.id, 123);
   assert.equal(request.url, 'https://api.docuseal.com/submissions/pdf');
   assert.equal(request.options.headers['X-Auth-Token'], apiKey);
+  assert.equal(request.options.headers['Idempotency-Key'], '70707070-7070-4070-8070-707070707070');
   assert.equal(request.body.send_email, false);
   assert.equal(request.body.order, 'preserved');
+  assert.equal(request.body.expire_at, '2027-01-01T00:00:00.000Z');
   assert.equal(request.body.documents[0].file, Buffer.from('%PDF-1.7\n').toString('base64'));
   assert.deepEqual(request.body.submitters, [{
     name: 'Test Signer',
@@ -46,6 +51,7 @@ test('DocuSeal PDF submissions use X-Auth-Token, signer roles, and disable provi
     role: 'Signer1',
     order: 0,
     external_id: signerId,
+    require_email_2fa: true,
     send_email: false
   }]);
 });

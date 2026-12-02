@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import pg from 'pg';
 import { DocusealClient } from './adapters/docusealClient.js';
 import { createApp } from './app.js';
+import { startWorkers } from './workers.js';
 
 const required = [
   'ESIGN_JWT_SECRET',
@@ -31,6 +32,31 @@ const storage = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY,
   { auth: { persistSession: false, autoRefreshToken: false } }
 );
+async function ensurePrivateBucket() {
+  const { data: bucket, error } = await storage.storage.getBucket(
+    process.env.SUPABASE_ESIGN_BUCKET
+  );
+  if (error && String(error.statusCode) !== '404') {
+    throw new Error(`Could not inspect eSign storage bucket: ${error.message}`);
+  }
+  if (!bucket) {
+    const created = await storage.storage.createBucket(
+      process.env.SUPABASE_ESIGN_BUCKET,
+      {
+        public: false,
+        fileSizeLimit: 25 * 1024 * 1024,
+        allowedMimeTypes: ['application/pdf']
+      }
+    );
+    if (created.error) {
+      throw new Error(`Could not create private eSign storage bucket: ${created.error.message}`);
+    }
+    return;
+  }
+  if (bucket.public) {
+    throw new Error('The configured eSign storage bucket must be private');
+  }
+}
 if (process.env.DOCUSEAL_API_BASE_URL && !process.env.DOCUSEAL_API_KEY) {
   throw new Error('DOCUSEAL_API_KEY is required when DOCUSEAL_API_BASE_URL is configured');
 }
@@ -42,6 +68,7 @@ const adapters = process.env.DOCUSEAL_API_KEY
     })
   }
   : null;
+await ensurePrivateBucket();
 const app = createApp({
   pool,
   storage,
@@ -51,11 +78,24 @@ const app = createApp({
     jwtIssuer: process.env.ESIGN_JWT_ISSUER,
     jwtAudience: process.env.ESIGN_JWT_AUDIENCE,
     storageBucket: process.env.SUPABASE_ESIGN_BUCKET,
+    webhookSecret: process.env.ESIGN_WEBHOOK_SECRET,
+    outboxUrl: process.env.ESIGN_OUTBOX_URL,
+    outboxSecret: process.env.ESIGN_OUTBOX_SECRET,
     allowedOrigins: (process.env.ESIGN_ALLOWED_ORIGINS ?? '')
       .split(',')
       .map((origin) => origin.trim())
       .filter(Boolean)
   }
+});
+const stopWorkers = startWorkers({
+  pool,
+  storage,
+  config: {
+    storageBucket: process.env.SUPABASE_ESIGN_BUCKET,
+    outboxUrl: process.env.ESIGN_OUTBOX_URL,
+    outboxSecret: process.env.ESIGN_OUTBOX_SECRET
+  },
+  docuseal: adapters?.docuseal ?? null
 });
 const server = createServer(app);
 const port = Number(process.env.PORT ?? 8080);
@@ -66,6 +106,7 @@ server.listen(port, '0.0.0.0', () => {
 
 async function shutdown(signal) {
   console.log(`Received ${signal}; shutting down eSign API`);
+  stopWorkers();
   server.close(async (error) => {
     if (error) {
       console.error('Failed to close eSign HTTP server:', error);

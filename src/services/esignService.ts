@@ -12,7 +12,10 @@ interface EsignRequestOptions {
   body?: FormData | string;
 }
 
-async function getApiCredentials(tenantId: string): Promise<EsignTokenResponse> {
+async function getApiCredentials(
+  tenantId: string,
+  documentType: 'CONTRACT' | 'QUOTE' = 'CONTRACT'
+): Promise<EsignTokenResponse> {
   const { data: { session }, error } = await supabase.auth.getSession();
   if (error || !session?.access_token) {
     throw new Error('Sign in again before using eSign');
@@ -23,7 +26,7 @@ async function getApiCredentials(tenantId: string): Promise<EsignTokenResponse> 
       Authorization: `Bearer ${session.access_token}`,
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify({ tenant_id: tenantId })
+    body: JSON.stringify({ tenant_id: tenantId, document_type: documentType })
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -38,9 +41,10 @@ async function getApiCredentials(tenantId: string): Promise<EsignTokenResponse> 
 async function apiRequest<T>(
   tenantId: string,
   path: string,
-  options: EsignRequestOptions = {}
+  options: EsignRequestOptions = {},
+  documentType: 'CONTRACT' | 'QUOTE' = 'CONTRACT'
 ): Promise<T> {
-  const credentials = await getApiCredentials(tenantId);
+  const credentials = await getApiCredentials(tenantId, documentType);
   const response = await fetch(`${credentials.api_base_url}/api/v1/esign${path}`, {
     ...options,
     headers: {
@@ -58,6 +62,13 @@ async function apiRequest<T>(
 }
 
 export const esignService = {
+  async authorizeDocument(
+    tenantId: string,
+    documentType: 'CONTRACT' | 'QUOTE'
+  ): Promise<void> {
+    await getApiCredentials(tenantId, documentType);
+  },
+
   async uploadContract(
     tenantId: string,
     contractId: string,
@@ -70,6 +81,45 @@ export const esignService = {
     form.append('external_reference', contractId);
     form.append('file', pdf, fileName);
     return apiRequest(tenantId, '/documents', { method: 'POST', body: form });
+  },
+
+  async getAuthenticatedActor(): Promise<{ id: string; email: string }> {
+    const { data: { session }, error } = await supabase.auth.getSession();
+    const user = session?.user;
+    const email = user?.email?.trim().toLowerCase();
+    if (error || !user?.id || !user.email_confirmed_at || !email) {
+      throw new Error('Your signed-in account needs a verified email to sign this contract');
+    }
+    return { id: user.id, email };
+  },
+
+  async createSigningRequest(input: {
+    tenantId: string;
+    documentType: 'CONTRACT' | 'QUOTE';
+    title: string;
+    sourceId: string;
+    sourceVersion?: number;
+    pdf: Blob;
+    fileName: string;
+    idempotencyKey: string;
+    signers: Array<EsignSignerInput & { user_id?: string }>;
+  }): Promise<{ document_id: string; request_id: string; status: string; signers: EsignSignerStatus[] }> {
+    const form = new FormData();
+    form.append('document_type', input.documentType);
+    form.append('source_type', input.documentType);
+    form.append('source_id', input.sourceId);
+    form.append('source_version', String(input.sourceVersion ?? 1));
+    form.append('external_reference', input.sourceId);
+    form.append('title', input.title);
+    form.append('signers', JSON.stringify(input.signers));
+    form.append('idempotency_key', input.idempotencyKey);
+    form.append('file', input.pdf, input.fileName);
+    return apiRequest(
+      input.tenantId,
+      '/signing-requests',
+      { method: 'POST', body: form },
+      input.documentType
+    );
   },
 
   async addSigners(
@@ -91,9 +141,15 @@ export const esignService = {
 
   async getStatusByContract(
     tenantId: string,
-    contractId: string
+    contractId: string,
+    documentType: 'CONTRACT' | 'QUOTE' = 'CONTRACT'
   ): Promise<EsignDocumentStatus> {
-    return apiRequest(tenantId, `/documents/by-reference/${contractId}/status`);
+    return apiRequest(
+      tenantId,
+      `/documents/by-reference/${contractId}/status`,
+      {},
+      documentType
+    );
   },
 
   async download(tenantId: string, documentId: string): Promise<Blob> {
@@ -115,7 +171,8 @@ export const esignService = {
     tenantId: string,
     documentId: string,
     signer: EsignSignerStatus,
-    contractTitle: string
+    contractTitle: string,
+    documentType: 'CONTRACT' | 'QUOTE' = 'CONTRACT'
   ): Promise<void> {
     const { data: { session }, error } = await supabase.auth.getSession();
     if (error || !session?.access_token) {
@@ -129,6 +186,7 @@ export const esignService = {
       },
       body: JSON.stringify({
         tenant_id: tenantId,
+        document_type: documentType,
         document_id: documentId,
         signer_id: signer.id,
         signer_email: signer.email,
