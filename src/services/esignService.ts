@@ -1,4 +1,4 @@
-import { supabase } from '../config/supabase';
+import { supabase, supabasePublishableKey } from '../config/supabase';
 import type { EsignDocumentStatus, EsignSignerInput, EsignSignerStatus } from '../types/esign';
 
 interface EsignTokenResponse {
@@ -10,6 +10,21 @@ interface EsignRequestOptions {
   method?: string;
   headers?: Record<string, string>;
   body?: FormData | string;
+}
+
+async function readJsonResponse<T>(response: Response): Promise<T> {
+  const contentType = response.headers.get('content-type') ?? '';
+  if (!/\bjson\b/i.test(contentType)) {
+    throw new Error(
+      `The eSign API returned a non-JSON response (HTTP ${response.status}). ` +
+      'Check that ESIGN_API_BASE_URL points to the deployed Supabase eSign Edge Function.'
+    );
+  }
+  try {
+    return await response.json() as T;
+  } catch {
+    throw new Error('The eSign API returned malformed JSON. Check the API or proxy logs.');
+  }
 }
 
 async function getApiCredentials(
@@ -48,17 +63,24 @@ async function apiRequest<T>(
   const response = await fetch(`${credentials.api_base_url}/api/v1/esign${path}`, {
     ...options,
     headers: {
+      apikey: supabasePublishableKey,
       Authorization: `Bearer ${credentials.token}`,
       ...(options.headers ?? {})
     }
   });
+  const result = await readJsonResponse<Record<string, unknown>>(response);
   if (!response.ok) {
-    const error = await response.json().catch(() => ({}));
-    const requestError = new Error(error.message || `eSign request failed (${response.status})`);
-    Object.assign(requestError, { status: response.status, code: error.error });
+    const message = typeof result.message === 'string'
+      ? result.message
+      : `eSign request failed (${response.status})`;
+    const requestError = new Error(message);
+    Object.assign(requestError, {
+      status: response.status,
+      code: typeof result.error === 'string' ? result.error : undefined
+    });
     throw requestError;
   }
-  return response.json() as Promise<T>;
+  return result as T;
 }
 
 export const esignService = {
@@ -104,20 +126,48 @@ export const esignService = {
     idempotencyKey: string;
     signers: Array<EsignSignerInput & { user_id?: string }>;
   }): Promise<{ document_id: string; request_id: string; status: string; signers: EsignSignerStatus[] }> {
-    const form = new FormData();
-    form.append('document_type', input.documentType);
-    form.append('source_type', input.documentType);
-    form.append('source_id', input.sourceId);
-    form.append('source_version', String(input.sourceVersion ?? 1));
-    form.append('external_reference', input.sourceId);
-    form.append('title', input.title);
-    form.append('signers', JSON.stringify(input.signers));
-    form.append('idempotency_key', input.idempotencyKey);
-    form.append('file', input.pdf, input.fileName);
+    const upload = await apiRequest<{
+      document_id: string;
+      storage_key: string;
+      upload_token: string;
+      bucket: string;
+    }>(
+      input.tenantId,
+      '/signing-requests/upload-url',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ document_type: input.documentType })
+      },
+      input.documentType
+    );
+    const uploadResult = await supabase.storage
+      .from(upload.bucket)
+      .uploadToSignedUrl(upload.storage_key, upload.upload_token, input.pdf, {
+        contentType: 'application/pdf'
+      });
+    if (uploadResult.error) {
+      throw new Error(`The signing PDF could not be uploaded: ${uploadResult.error.message}`);
+    }
+
     return apiRequest(
       input.tenantId,
       '/signing-requests',
-      { method: 'POST', body: form },
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          document_id: upload.document_id,
+          document_type: input.documentType,
+          source_type: input.documentType,
+          source_id: input.sourceId,
+          source_version: input.sourceVersion ?? 1,
+          external_reference: input.sourceId,
+          title: input.title,
+          signers: input.signers,
+          idempotency_key: input.idempotencyKey
+        })
+      },
       input.documentType
     );
   },
@@ -152,19 +202,12 @@ export const esignService = {
     );
   },
 
-  async download(tenantId: string, documentId: string): Promise<Blob> {
-    const credentials = await getApiCredentials(tenantId);
-    const response = await fetch(
-      `${credentials.api_base_url}/api/v1/esign/documents/${documentId}/download`,
-      { headers: { Authorization: `Bearer ${credentials.token}` } }
+  async download(tenantId: string, documentId: string): Promise<string> {
+    const result = await apiRequest<{ download_url: string }>(
+      tenantId,
+      `/documents/${documentId}/download`
     );
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      const requestError = new Error(error.message || `Signed PDF download failed (${response.status})`);
-      Object.assign(requestError, { status: response.status, code: error.error });
-      throw requestError;
-    }
-    return response.blob();
+    return result.download_url;
   },
 
   async emailInvite(

@@ -129,11 +129,20 @@ test('one-step contract request freezes, hashes, and submits company-first signe
   });
   const storage = {
     from: () => ({
-      upload: async (key, file, options) => {
+      createSignedUploadUrl: async (key, options) => {
         uploadedKey = key;
-        assert.deepEqual(file, originalPdf);
-        assert.equal(options.contentType, 'application/pdf');
-        return { error: null };
+        assert.equal(options.upsert, false);
+        return { data: { token: 'signed-upload-token' }, error: null };
+      },
+      download: async (key) => {
+        assert.equal(key, uploadedKey);
+        return {
+          data: {
+            type: 'application/pdf',
+            arrayBuffer: async () => Uint8Array.from(originalPdf).buffer
+          },
+          error: null
+        };
       }
     })
   };
@@ -154,35 +163,49 @@ test('one-step contract request freezes, hashes, and submits company-first signe
     },
     getSigningUrl: (submitter) => submitter.embed_src
   };
-  const multipart = new FormData();
-  multipart.set('document_type', 'CONTRACT');
-  multipart.set('source_type', 'CONTRACT');
-  multipart.set('source_id', contractId);
-  multipart.set('source_version', '1');
-  multipart.set('title', 'TEST_AGENT Contract');
-  multipart.set('idempotency_key', idempotencyKey);
-  multipart.set('signers', JSON.stringify([
-    {
-      name: 'Owner',
-      email: 'owner@example.test',
-      role: 'CompanySigner',
-      signing_order: 1,
-      user_id: actorId
-    },
-    {
-      name: 'Customer',
-      email: 'customer@example.test',
-      role: 'Customer',
-      signing_order: 2
-    }
-  ]));
-  multipart.set('file', new Blob([originalPdf], { type: 'application/pdf' }), 'contract.pdf');
-
   await withServer(async (baseUrl) => {
+    const uploadResponse = await fetch(`${baseUrl}/api/v1/esign/signing-requests/upload-url`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({ document_type: 'CONTRACT' })
+    });
+    assert.equal(uploadResponse.status, 201);
+    const upload = await uploadResponse.json();
+    assert.equal(upload.upload_token, 'signed-upload-token');
+
     const response = await fetch(`${baseUrl}/api/v1/esign/signing-requests`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${token}` },
-      body: multipart
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({
+        document_id: upload.document_id,
+        document_type: 'CONTRACT',
+        source_type: 'CONTRACT',
+        source_id: contractId,
+        source_version: 1,
+        title: 'TEST_AGENT Contract',
+        idempotency_key: idempotencyKey,
+        signers: [
+          {
+            name: 'Owner',
+            email: 'owner@example.test',
+            role: 'CompanySigner',
+            signing_order: 1,
+            user_id: actorId
+          },
+          {
+            name: 'Customer',
+            email: 'customer@example.test',
+            role: 'Customer',
+            signing_order: 2
+          }
+        ]
+      })
     });
     assert.equal(response.status, 201);
     const result = await response.json();
@@ -615,6 +638,15 @@ test('completed DocuSeal submissions are copied to private storage before downlo
           : null,
         error: storedFiles.has(key) ? null : new Error('not found')
       }),
+      createSignedUrl: async (key, expiresIn, options) => {
+        assert.equal(key, document.signed_storage_key);
+        assert.equal(expiresIn, 60);
+        assert.equal(options.download, `${documentId}.pdf`);
+        return {
+          data: { signedUrl: 'https://storage.example.test/signed-file' },
+          error: null
+        };
+      },
       remove: async (keys) => {
         for (const key of keys) storedFiles.delete(key);
         return { error: null };
@@ -666,8 +698,9 @@ test('completed DocuSeal submissions are copied to private storage before downlo
       { headers: { authorization: `Bearer ${token}` } }
     );
     assert.equal(downloadResponse.status, 200);
-    assert.equal(downloadResponse.headers.get('content-type'), 'application/pdf');
-    assert.deepEqual(Buffer.from(await downloadResponse.arrayBuffer()), signedPdf);
+    assert.deepEqual(await downloadResponse.json(), {
+      download_url: 'https://storage.example.test/signed-file'
+    });
   }, { pool, storage, adapters: { docuseal } });
 
   assert.equal(submissionReads, 1);
@@ -719,6 +752,7 @@ test('CORS allows configured Admin origins and rejects unconfigured origins', as
     });
     assert.equal(allowed.status, 204);
     assert.equal(allowed.headers.get('access-control-allow-origin'), 'https://admin.example.test');
+    assert.match(allowed.headers.get('access-control-allow-headers'), /\bapikey\b/i);
 
     const rejected = await fetch(`${baseUrl}/api/v1/esign/documents`, {
       method: 'OPTIONS',

@@ -1,4 +1,5 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { Buffer } from 'node:buffer';
 import express from 'express';
 import helmet from 'helmet';
 import multer from 'multer';
@@ -506,6 +507,14 @@ function publicStatus(context) {
   };
 }
 
+/**
+ * @param {{
+ *   pool: any,
+ *   storage: any,
+ *   config: any,
+ *   adapters?: { docuseal?: import('./adapters/docusealClient.js').DocusealClient | null } | null
+ * }} options
+ */
 export function createApp({ pool, storage, config, adapters = null }) {
   const app = express();
   const router = express.Router();
@@ -518,7 +527,7 @@ export function createApp({ pool, storage, config, adapters = null }) {
     if (origin && allowedOrigins.has(origin)) {
       res.set('Access-Control-Allow-Origin', origin);
       res.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-      res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, apikey');
       res.set('Vary', 'Origin');
     }
     if (req.method === 'OPTIONS') {
@@ -533,7 +542,7 @@ export function createApp({ pool, storage, config, adapters = null }) {
   });
   app.use(helmet());
   app.post(
-    '/api/v1/esign/webhooks/docuseal',
+    ['/api/v1/esign/webhooks/docuseal', '/webhook'],
     express.raw({ type: 'application/json', limit: '1mb' }),
     async (req, res, next) => {
       try {
@@ -642,8 +651,37 @@ export function createApp({ pool, storage, config, adapters = null }) {
 
   router.use(authenticate);
 
+  router.post('/signing-requests/upload-url', async (req, res, next) => {
+    try {
+      const documentType = typeof req.body.document_type === 'string'
+        ? req.body.document_type.toUpperCase()
+        : '';
+      if (!getDocumentType(documentType) || req.esignIdentity.documentType !== documentType) {
+        throw httpError(403, 'DOCUMENT_TYPE_NOT_AUTHORIZED', 'This token is not authorized for this document type');
+      }
+
+      const documentId = randomUUID();
+      const storageKey = `${req.esignIdentity.tenantId}/${documentId}/original.pdf`;
+      const result = await storage.from(config.storageBucket).createSignedUploadUrl(storageKey, {
+        upsert: false
+      });
+      if (result.error || !result.data?.token) {
+        throw httpError(502, 'DOCUMENT_STORAGE_FAILED', 'A secure PDF upload could not be prepared');
+      }
+      res.status(201).json({
+        document_id: documentId,
+        storage_key: storageKey,
+        upload_token: result.data.token,
+        bucket: config.storageBucket
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post('/signing-requests', upload.single('file'), async (req, res, next) => {
     let storageKey;
+    let persisted = false;
     try {
       const docuseal = adapters?.docuseal;
       if (!docuseal) return unavailableIntegration(res);
@@ -678,7 +716,9 @@ export function createApp({ pool, storage, config, adapters = null }) {
 
       let signerInputs;
       try {
-        signerInputs = JSON.parse(req.body.signers || '[]');
+        signerInputs = Array.isArray(req.body.signers)
+          ? req.body.signers
+          : JSON.parse(req.body.signers || '[]');
       } catch {
         throw httpError(400, 'INVALID_SIGNERS', 'signers must be a JSON array');
       }
@@ -724,6 +764,16 @@ export function createApp({ pool, storage, config, adapters = null }) {
       if (!UUID_PATTERN.test(idempotencyKey)) {
         throw httpError(400, 'INVALID_IDEMPOTENCY_KEY', 'idempotency_key must be a UUID');
       }
+      const { tenantId, actorId } = req.esignIdentity;
+      const requestedDocumentId = req.body.document_id
+        ? requireUuid(req.body.document_id, 'document_id')
+        : null;
+      if (requestedDocumentId && req.file) {
+        throw httpError(400, 'INVALID_UPLOAD', 'Use either a signed Storage upload or a multipart PDF, not both');
+      }
+      if (requestedDocumentId) {
+        storageKey = `${tenantId}/${requestedDocumentId}/original.pdf`;
+      }
       const prior = await inTenantTransaction(pool, req.esignIdentity, async (client) => {
         const result = await client.query(
           `SELECT r.id AS request_id, r.document_id, r.status
@@ -737,6 +787,12 @@ export function createApp({ pool, storage, config, adapters = null }) {
         if (prior.status === 'UNKNOWN' || prior.status === 'SUBMITTING') {
           throw httpError(409, 'SIGNING_REQUEST_RECONCILIATION_REQUIRED', 'This idempotency key already has an unresolved request');
         }
+        if (requestedDocumentId && prior.document_id !== requestedDocumentId && storageKey) {
+          const cleanup = await storage.from(config.storageBucket).remove([storageKey]);
+          if (cleanup.error) {
+            console.error('Failed to remove unused eSign upload:', cleanup.error.message);
+          }
+        }
         res.status(200).json({
           document_id: prior.document_id,
           request_id: prior.request_id,
@@ -746,31 +802,44 @@ export function createApp({ pool, storage, config, adapters = null }) {
         return;
       }
 
-      const pdfCheck = validatePdfUpload(req.file);
+      const documentId = requestedDocumentId ?? randomUUID();
+      storageKey ??= `${tenantId}/${documentId}/original.pdf`;
+      let pdfBuffer;
+      let pdfMimeType;
+      if (req.file) {
+        pdfBuffer = req.file.buffer;
+        pdfMimeType = req.file.mimetype;
+      } else {
+        const download = await storage.from(config.storageBucket).download(storageKey);
+        if (download.error || !download.data) {
+          throw httpError(400, 'INVALID_UPLOAD', 'Upload the signing PDF before creating the request');
+        }
+        pdfBuffer = Buffer.from(await download.data.arrayBuffer());
+        pdfMimeType = download.data.type || 'application/pdf';
+      }
+      const pdfCheck = validatePdfUpload({ mimetype: pdfMimeType, buffer: pdfBuffer });
       if (!pdfCheck.valid) {
         throw httpError(400, pdfCheck.error, 'Upload a valid PDF document');
       }
-      const { tenantId, actorId } = req.esignIdentity;
-      const documentId = randomUUID();
       const requestId = randomUUID();
-      const originalSha256 = sha256(req.file.buffer);
+      const originalSha256 = sha256(pdfBuffer);
       const now = new Date();
       const expiresAt = new Date(now.getTime() + definition.expiryDays * 86400000);
       const retentionUntil = new Date(now.getTime() + definition.retentionDays * 86400000)
         .toISOString()
         .slice(0, 10);
-      storageKey = `${tenantId}/${documentId}/original.pdf`;
-      const uploadResult = await storage.from(config.storageBucket).upload(
-        storageKey,
-        req.file.buffer,
-        { contentType: 'application/pdf', upsert: false }
-      );
-      if (uploadResult.error) {
-        throw httpError(502, 'DOCUMENT_STORAGE_FAILED', 'The original PDF could not be stored');
+      if (req.file) {
+        const uploadResult = await storage.from(config.storageBucket).upload(
+          storageKey,
+          pdfBuffer,
+          { contentType: 'application/pdf', upsert: false }
+        );
+        if (uploadResult.error) {
+          throw httpError(502, 'DOCUMENT_STORAGE_FAILED', 'The original PDF could not be stored');
+        }
       }
 
-      try {
-        await inTenantTransaction(pool, req.esignIdentity, async (client) => {
+      await inTenantTransaction(pool, req.esignIdentity, async (client) => {
           await client.query(
             `INSERT INTO esign.tenant_registry (tenant_id)
              VALUES ($1) ON CONFLICT DO NOTHING`,
@@ -836,19 +905,15 @@ export function createApp({ pool, storage, config, adapters = null }) {
               signerCount: preparedSigners.length
             }
           });
-        });
-      } catch (error) {
-        const cleanup = await storage.from(config.storageBucket).remove([storageKey]);
-        if (cleanup.error) console.error('Failed to remove orphaned eSign upload:', cleanup.error.message);
-        throw error;
-      }
+      });
+      persisted = true;
 
       let submission;
       try {
         submission = await docuseal.createSubmission({
           name: title,
           fileName: `${documentId}.pdf`,
-          pdf: req.file.buffer,
+          pdf: pdfBuffer,
           signingOrder: 'SEQUENTIAL',
           idempotencyKey,
           expiresAt: expiresAt.toISOString(),
@@ -951,6 +1016,12 @@ export function createApp({ pool, storage, config, adapters = null }) {
         }))
       });
     } catch (error) {
+      if (storageKey && !persisted) {
+        const cleanup = await storage.from(config.storageBucket).remove([storageKey]);
+        if (cleanup.error) {
+          console.error('Failed to remove orphaned eSign upload:', cleanup.error.message);
+        }
+      }
       next(error);
     }
   });
@@ -1505,10 +1576,16 @@ export function createApp({ pool, storage, config, adapters = null }) {
       if (sha256(pdf) !== document.signed_sha256) {
         throw httpError(409, 'DOCUMENT_INTEGRITY_FAILURE', 'Stored signed PDF hash does not match metadata');
       }
-      res.type('application/pdf');
+      const signedUrl = await storage.from(config.storageBucket).createSignedUrl(
+        document.signed_storage_key,
+        60,
+        { download: `${documentId}.pdf` }
+      );
+      if (signedUrl.error || !signedUrl.data?.signedUrl) {
+        throw httpError(502, 'DOCUMENT_STORAGE_FAILED', 'A secure signed PDF link could not be created');
+      }
       res.set('Cache-Control', 'no-store');
-      res.set('Content-Disposition', `attachment; filename="${documentId}.pdf"`);
-      res.send(pdf);
+      res.json({ download_url: signedUrl.data.signedUrl });
     } catch (error) {
       next(error);
     }

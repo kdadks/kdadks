@@ -23,6 +23,13 @@ test('PDF upload validation requires the PDF content type and file signature', (
   });
   assert.deepEqual(validatePdfUpload({
     mimetype: 'application/pdf',
+    buffer: { length: 25 * 1024 * 1024 + 1 }
+  }), {
+    valid: false,
+    error: 'PDF_FILE_TOO_LARGE'
+  });
+  assert.deepEqual(validatePdfUpload({
+    mimetype: 'application/pdf',
     buffer: Buffer.from('%PDF-1.7')
   }), { valid: true });
 });

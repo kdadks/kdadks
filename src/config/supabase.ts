@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const supabaseUrl = (import.meta as any).env?.VITE_SUPABASE_URL || 'https://placeholder.supabase.co'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const supabasePublishableKey =
+export const supabasePublishableKey =
   (import.meta as any).env?.VITE_SUPABASE_PUBLISHABLE_KEY || 'placeholder-key'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

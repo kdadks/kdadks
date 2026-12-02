@@ -1,0 +1,111 @@
+import serverless from "serverless-http";
+import { createApp } from "../../../services/esign-api/src/app.js";
+import { createEsignRuntime } from "../_shared/esign-runtime.ts";
+
+type LambdaEvent = {
+  httpMethod: string;
+  path: string;
+  headers: Record<string, string>;
+  queryStringParameters: Record<string, string> | null;
+  body?: string;
+  isBase64Encoded: boolean;
+};
+
+type LambdaResponse = {
+  statusCode?: number;
+  headers?: Record<string, string | number | string[]>;
+  body?: string;
+  isBase64Encoded?: boolean;
+};
+
+const FUNCTION_PREFIX = "/functions/v1/esign-api";
+const MAX_FUNCTION_BODY_BYTES = 2 * 1024 * 1024;
+let runtimePromise: ReturnType<typeof createEsignRuntime> | undefined;
+let expressHandler: ReturnType<typeof serverless> | undefined;
+
+class PayloadTooLargeError extends Error {}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function toLambdaEvent(request: Request): Promise<LambdaEvent> {
+  const url = new URL(request.url);
+  const path = url.pathname.startsWith(FUNCTION_PREFIX)
+    ? url.pathname.slice(FUNCTION_PREFIX.length) || "/"
+    : url.pathname;
+  const event: LambdaEvent = {
+    httpMethod: request.method,
+    path,
+    headers: Object.fromEntries(request.headers.entries()),
+    queryStringParameters: Object.fromEntries(url.searchParams.entries()),
+    isBase64Encoded: false
+  };
+
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    const contentLength = Number(request.headers.get("content-length"));
+    if (Number.isFinite(contentLength) && contentLength > MAX_FUNCTION_BODY_BYTES) {
+      throw new PayloadTooLargeError();
+    }
+    const body = new Uint8Array(await request.arrayBuffer());
+    if (body.byteLength > MAX_FUNCTION_BODY_BYTES) throw new PayloadTooLargeError();
+    if (body.length) {
+      event.body = toBase64(body);
+      event.isBase64Encoded = true;
+    }
+  }
+  return event;
+}
+
+function toResponse(result: LambdaResponse): Response {
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(result.headers ?? {})) {
+    if (Array.isArray(value)) {
+      for (const item of value) headers.append(name, String(item));
+    } else {
+      headers.set(name, String(value));
+    }
+  }
+  headers.delete("content-length");
+  headers.delete("transfer-encoding");
+
+  const body = result.isBase64Encoded
+    ? Uint8Array.from(atob(result.body ?? ""), (character) => character.charCodeAt(0))
+    : result.body ?? null;
+  return new Response(body, {
+    status: result.statusCode ?? 200,
+    headers
+  });
+}
+
+Deno.serve(async (request) => {
+  try {
+    const event = await toLambdaEvent(request);
+    runtimePromise ??= createEsignRuntime();
+    const runtime = await runtimePromise;
+    expressHandler ??= serverless(createApp({
+      ...runtime,
+      adapters: { docuseal: runtime.docuseal }
+    }));
+    const result = await expressHandler(event, {});
+    return toResponse(result);
+  } catch (error) {
+    if (error instanceof PayloadTooLargeError) {
+      return Response.json(
+        { error: "PAYLOAD_TOO_LARGE", message: "Upload PDFs directly to private Storage instead." },
+        { status: 413, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    runtimePromise = undefined;
+    console.error("eSign Edge Function failed:", error);
+    return Response.json(
+      { error: "ESIGN_API_UNAVAILABLE", message: "The eSign API is temporarily unavailable" },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+});

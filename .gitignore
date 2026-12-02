@@ -21,6 +21,9 @@ etc/credentials/
 *.json
 !package.json
 !package-lock.json
+!deno.json
+!supabase/functions/esign-api/deno.json
+!supabase/functions/esign-worker/deno.json
 !tsconfig.json
 !tsconfig.node.json
 
@@ -75,6 +78,7 @@ netlify/functions/debug.js
 # SQL Files
 *.sql
 !services/esign-api/migrations/*.sql
+!services/esign-api/scripts/schedule-worker.sql
 
 # Deployment Scripts (keep production ones)
 deploy.sh

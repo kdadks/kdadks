@@ -2,9 +2,6 @@ import { createHmac } from 'node:crypto';
 import { refreshDocusealStatus } from './app.js';
 import { appendAudit } from './audit.js';
 
-const RECONCILE_INTERVAL_MS = 60_000;
-const OUTBOX_INTERVAL_MS = 5_000;
-
 async function inTenantTransaction(pool, tenantId, operation) {
   const client = await pool.connect();
   try {
@@ -280,46 +277,12 @@ async function processOutbox(pool, config) {
   }
 }
 
-export function startWorkers({ pool, storage, config, docuseal }) {
-  if (!docuseal) {
-    console.warn('eSign reconciliation worker disabled: DocuSeal is not configured');
-  }
-  if (!config.outboxUrl || !config.outboxSecret) {
-    console.warn('eSign completion outbox worker disabled: delivery configuration is incomplete');
-  }
-  let stopped = false;
-  let reconcileTimer;
-  let outboxTimer;
-
-  const reconcile = async () => {
-    try {
-      if (docuseal) {
-        const tenants = await pool.query('SELECT tenant_id FROM esign.tenant_registry');
-        for (const { tenant_id: tenantId } of tenants.rows) {
-          await reconcileTenant(pool, storage, config, docuseal, tenantId);
-        }
-      }
-    } catch (error) {
-      console.error('eSign reconciliation worker failed:', error);
-    } finally {
-      if (!stopped) reconcileTimer = setTimeout(reconcile, RECONCILE_INTERVAL_MS);
+export async function runWorkersOnce({ pool, storage, config, docuseal }) {
+  const tenants = await pool.query('SELECT tenant_id FROM esign.tenant_registry');
+  for (const { tenant_id: tenantId } of tenants.rows) {
+    if (docuseal) {
+      await reconcileTenant(pool, storage, config, docuseal, tenantId);
     }
-  };
-  const outbox = async () => {
-    try {
-      await processOutbox(pool, config);
-    } catch (error) {
-      console.error('eSign outbox worker failed:', error);
-    } finally {
-      if (!stopped) outboxTimer = setTimeout(outbox, OUTBOX_INTERVAL_MS);
-    }
-  };
-
-  void reconcile();
-  void outbox();
-  return () => {
-    stopped = true;
-    clearTimeout(reconcileTimer);
-    clearTimeout(outboxTimer);
-  };
+  }
+  await processOutbox(pool, config);
 }

@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer';
+
 const MAX_SIGNED_PDF_BYTES = 25 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 30_000;
 

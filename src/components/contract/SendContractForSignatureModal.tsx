@@ -220,13 +220,13 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
     setDownloading(true);
     setErrorMessage('');
     try {
-      const blob = await esignService.download(company.id, documentStatus.id);
-      const url = URL.createObjectURL(blob);
+      const url = await esignService.download(company.id, documentStatus.id);
       const anchor = document.createElement('a');
       anchor.href = url;
       anchor.download = `${contract.contract_number}_signed.pdf`;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
       anchor.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Could not download the signed PDF');
     } finally {

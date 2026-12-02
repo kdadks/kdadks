@@ -9,16 +9,19 @@ production credentials.
 
 1. Run `npm test` from `services/esign-api`; the suite uses mocked DocuSeal
    responses and does not require the sandbox.
-2. Configure `.env` with test database/JWT secrets, test Supabase settings, and
-   `DOCUSEAL_API_KEY`. Set `DOCUSEAL_API_BASE_URL` to the sandbox API host
-   supplied for the account (cloud default: `https://api.docuseal.com`).
-3. Start the API and database with `docker compose up --build`; confirm
-   `GET /health` reports `{"status":"ok"}`.
+2. Configure an untracked Edge Function secrets file with the test
+   transaction-pooler URL, `esign_app` role, JWT secrets, private Storage
+   credentials, and `DOCUSEAL_API_KEY`. Set `DOCUSEAL_API_BASE_URL` to the
+   sandbox API host supplied for the account (cloud default:
+   `https://api.docuseal.com`).
+3. Deploy or serve the Edge Functions against the isolated project. Confirm
+   `GET /health` reports `{"status":"ok"}` and the bucket is private.
 4. Issue short-lived test JWTs from a trusted test backend. Confirm missing,
    expired, wrong-issuer, wrong-audience, malformed-tenant, and cross-tenant
    document requests are rejected.
-5. Upload a tagged test PDF as tenant A. Confirm the returned SHA-256 matches
-   the original bytes and the original is stored in the private bucket.
+5. Request a one-time signed upload URL as tenant A, upload a tagged test PDF
+   directly to private Storage, then create the signing request. Confirm the
+   original is validated, hashed, and stored under the tenant/document path.
 6. Add signers whose roles match the PDF's DocuSeal tags (for example
    `{{Signature;role=Signer1;type=signature}}`). Confirm invalid signer data,
    duplicate roles/orders, and changes to a non-draft document are rejected.
@@ -32,8 +35,8 @@ production credentials.
    reported status.
 9. After DocuSeal reports completion, confirm the final PDF is retrieved,
    checked as a PDF, SHA-256 indexed, and stored in private storage. Confirm
-   download is unavailable before completion and returns only the locally
-   stored PDF afterward.
+   download is unavailable before completion and returns a short-lived signed
+   URL only for the locally stored PDF afterward.
 10. Use a distinct tenant B JWT to confirm document metadata, status, audit,
     and download for tenant A's UUID do not disclose the document.
 11. Simulate DocuSeal validation rejection, a network timeout/5xx during
@@ -51,7 +54,9 @@ production credentials.
     sequential signers and `QUOTE` with one external customer signer. Complete
     both flows in the sandbox; confirm the outbox activates the contract and
     accepts the quote.
-15. Delete all `TEST_AGENT_` test objects and rows from the isolated test
+15. Configure the Vault secrets and `pg_cron` job, invoke the scheduled worker,
+    and confirm stale requests and pending outbox events are processed.
+16. Delete all `TEST_AGENT_` test objects and rows from the isolated test
     environment and remove test submissions from the DocuSeal sandbox.
 
 Do not treat sandbox completion as legal validation or proof of an AES/QES

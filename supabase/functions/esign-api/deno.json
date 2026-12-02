@@ -1,0 +1,10 @@
+{
+  "nodeModulesDir": "auto",
+  "imports": {
+    "express": "npm:express@4.21.2",
+    "helmet": "npm:helmet@8.1.0",
+    "jose": "npm:jose@5.9.6",
+    "multer": "npm:multer@2.0.2",
+    "serverless-http": "npm:serverless-http@3.2.0"
+  }
+}

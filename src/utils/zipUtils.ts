@@ -158,7 +158,13 @@ export function createZipBlob(files: ZipFileInput[]): Blob {
 
   chunks.push(eocd);
 
-  return new Blob(chunks, { type: 'application/zip' });
+  const blobParts: BlobPart[] = chunks.map((chunk) => {
+    const part = new Uint8Array(chunk.length);
+    part.set(chunk);
+    return part.buffer;
+  });
+
+  return new Blob(blobParts, { type: 'application/zip' });
 }
 
 /**

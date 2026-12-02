@@ -1,0 +1,7 @@
+project_id = "npsptvuevwracyzzmktl"
+
+[functions.esign-api]
+verify_jwt = false
+
+[functions.esign-worker]
+verify_jwt = false
