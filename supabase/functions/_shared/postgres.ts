@@ -1,4 +1,4 @@
-import { Pool } from "https://deno.land/x/postgres@v0.19.3/mod.ts";
+import postgres from "npm:postgres@3.4.7";
 
 type QueryResult = {
   rows: Record<string, unknown>[];
@@ -11,32 +11,37 @@ type Connection = {
 };
 
 export class EsignPostgresPool {
-  private readonly pool: Pool;
+  private readonly sql: ReturnType<typeof postgres>;
 
   constructor(connectionString: string) {
-    this.pool = new Pool(connectionString, 1, true);
+    this.sql = postgres(connectionString, {
+      prepare: false,
+      max: 3,
+      connect_timeout: 5,
+      idle_timeout: 20,
+      transform: { undefined: null }
+    });
   }
 
   async connect(): Promise<Connection> {
-    const client = await this.pool.connect();
+    const reserved = await this.sql.reserve();
     return {
       query: async (text, values = []) => {
-        const result = await client.queryObject<Record<string, unknown>>(text, values);
+        const result = await reserved.unsafe(text, values as never[]);
         return {
-          rows: result.rows,
-          rowCount: result.rowCount ?? result.rows.length
+          rows: Array.from(result) as Record<string, unknown>[],
+          rowCount: result.count ?? result.length
         };
       },
-      release: () => client.release()
+      release: () => reserved.release()
     };
   }
 
   async query(text: string, values: unknown[] = []): Promise<QueryResult> {
-    const client = await this.connect();
-    try {
-      return await client.query(text, values);
-    } finally {
-      client.release();
-    }
+    const result = await this.sql.unsafe(text, values as never[]);
+    return {
+      rows: Array.from(result) as Record<string, unknown>[],
+      rowCount: result.count ?? result.length
+    };
   }
 }

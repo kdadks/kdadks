@@ -19,12 +19,21 @@ type LambdaResponse = {
   isBase64Encoded?: boolean;
 };
 
-const FUNCTION_PREFIX = "/functions/v1/esign-api";
+const FUNCTION_PREFIXES = ["/functions/v1/esign-api", "/esign-api"];
 const MAX_FUNCTION_BODY_BYTES = 2 * 1024 * 1024;
 let runtimePromise: ReturnType<typeof createEsignRuntime> | undefined;
 let expressHandler: ReturnType<typeof serverless> | undefined;
 
 class PayloadTooLargeError extends Error {}
+
+function stripFunctionPrefix(pathname: string): string {
+  for (const prefix of FUNCTION_PREFIXES) {
+    if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
+      return pathname.slice(prefix.length) || "/";
+    }
+  }
+  return pathname;
+}
 
 function toBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -37,9 +46,7 @@ function toBase64(bytes: Uint8Array): string {
 
 async function toLambdaEvent(request: Request): Promise<LambdaEvent> {
   const url = new URL(request.url);
-  const path = url.pathname.startsWith(FUNCTION_PREFIX)
-    ? url.pathname.slice(FUNCTION_PREFIX.length) || "/"
-    : url.pathname;
+  const path = stripFunctionPrefix(url.pathname);
   const event: LambdaEvent = {
     httpMethod: request.method,
     path,
