@@ -48,6 +48,11 @@ function stripFunctionPrefix(pathname: string): string {
   return pathname;
 }
 
+function getRuntime() {
+  const initialization = runtimePromise ??= traceStage("runtime initialization", createEsignRuntime);
+  return traceStage("runtime availability", () => initialization);
+}
+
 function toBase64(bytes: Uint8Array): string {
   let binary = "";
   const chunkSize = 0x8000;
@@ -115,10 +120,19 @@ Deno.serve(async (request) => {
   const preflightResponse = createCorsPreflightResponse(request, allowedOrigins);
   if (preflightResponse) return preflightResponse;
 
+  const pathname = stripFunctionPrefix(new URL(request.url).pathname);
   try {
+    if (request.method === "GET" && pathname === "/health") {
+      const runtime = await getRuntime();
+      await traceStage("health database query", () => runtime.pool.query("SELECT 1"));
+      return Response.json(
+        { status: "ok" },
+        { headers: { "Cache-Control": "no-store", ...corsHeaders } }
+      );
+    }
+
     const event = await traceStage("request conversion", () => toLambdaEvent(request));
-    const initialization = runtimePromise ??= traceStage("runtime initialization", createEsignRuntime);
-    const runtime = await traceStage("runtime availability", () => initialization);
+    const runtime = await getRuntime();
     if (!expressHandler) {
       console.log("[esign-api] Express app initialization: started");
       expressHandler = serverless(createApp({
