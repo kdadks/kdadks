@@ -177,6 +177,9 @@ Function request body: Storage signed uploads/downloads keep the function
 payload small and avoid body-size limits. Supabase Edge Functions have a 2s
 CPU budget and 256 MB memory, so provider/file operations remain network-bound
 and PDF processing is size-limited.
+For Edge Function requests, JSON and webhook raw bodies are decoded from the
+serverless event buffer instead of Node stream parsers; local Express requests
+continue to use the standard Express parsers.
 
 The previous CSC migration remains in history, but runtime code no longer
 loads or calls CSC or DSS adapters. Run the Node unit tests from this directory

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { SignJWT } from 'jose';
-import { createApp } from '../src/app.js';
+import { createApp, parseGatewayJsonBody, parseGatewayRawBody } from '../src/app.js';
 import { createCorsPreflightResponse, getCorsHeaders } from '../src/cors.js';
 
 const jwtSecret = 'test-secret-with-more-than-thirty-two-bytes';
@@ -15,6 +15,34 @@ const signerId = '30303030-3030-4030-8030-303030303030';
 const secondSignerId = '60606060-6060-4060-8060-606060606060';
 const originalPdf = Buffer.from('%PDF-1.7\noriginal');
 const originalSha256 = createHash('sha256').update(originalPdf).digest('hex');
+
+test('Edge Function JSON request bodies are decoded from base64 without stream parsing', () => {
+  const event = {
+    body: Buffer.from('{"document_type":"CONTRACT"}').toString('base64'),
+    isBase64Encoded: true
+  };
+  assert.deepEqual(parseGatewayJsonBody(event), { document_type: 'CONTRACT' });
+});
+
+test('Edge Function webhook bodies preserve their exact bytes', () => {
+  const rawBody = Buffer.from('{"event":"completed"}');
+  const event = { body: rawBody.toString('base64'), isBase64Encoded: true };
+  assert.deepEqual(parseGatewayRawBody(event), rawBody);
+});
+
+test('Edge Function JSON parsing rejects invalid and oversized request bodies', () => {
+  assert.throws(
+    () => parseGatewayJsonBody({ body: 'not-json', isBase64Encoded: false }),
+    { code: 'INVALID_JSON', status: 400 }
+  );
+  assert.throws(
+    () => parseGatewayJsonBody({
+      body: Buffer.alloc(1024 * 1024 + 1).toString('base64'),
+      isBase64Encoded: true
+    }),
+    { code: 'PAYLOAD_TOO_LARGE', status: 413 }
+  );
+});
 
 async function createToken(claims = {}, lifetime = '1m') {
   return new SignJWT({ tenant_id: tenantId, ...claims })

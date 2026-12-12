@@ -29,6 +29,32 @@ function requireUuid(value, field) {
   return value;
 }
 
+function getGatewayBody(event) {
+  const body = typeof event.body === 'string' ? event.body : '';
+  return Buffer.from(body, event.isBase64Encoded ? 'base64' : 'utf8');
+}
+
+export function parseGatewayJsonBody(event) {
+  const body = getGatewayBody(event);
+  if (body.byteLength > 1024 * 1024) {
+    throw httpError(413, 'PAYLOAD_TOO_LARGE', 'JSON request body exceeds 1 MB');
+  }
+  if (!body.byteLength) return {};
+  try {
+    return JSON.parse(body.toString('utf8'));
+  } catch {
+    throw httpError(400, 'INVALID_JSON', 'Request body must contain valid JSON');
+  }
+}
+
+export function parseGatewayRawBody(event) {
+  const body = getGatewayBody(event);
+  if (body.byteLength > 1024 * 1024) {
+    throw httpError(413, 'PAYLOAD_TOO_LARGE', 'Webhook body exceeds 1 MB');
+  }
+  return body;
+}
+
 function requireIdentity(config) {
   const secret = new TextEncoder().encode(config.jwtSecret);
   return async (req, res, next) => {
@@ -520,6 +546,30 @@ export function createApp({ pool, storage, config, adapters = null }) {
   const router = express.Router();
   const authenticate = requireIdentity(config);
   const allowedOrigins = new Set(config.allowedOrigins ?? []);
+  const parseExpressJson = express.json({ limit: '1mb' });
+  const parseExpressWebhook = express.raw({ type: 'application/json', limit: '1mb' });
+  const parseJsonBody = (req, res, next) => {
+    const event = req.apiGateway?.event;
+    if (!event) return parseExpressJson(req, res, next);
+    if (!req.is('application/json')) return next();
+    try {
+      req.body = parseGatewayJsonBody(event);
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+  const parseWebhookBody = (req, res, next) => {
+    const event = req.apiGateway?.event;
+    if (!event) return parseExpressWebhook(req, res, next);
+    if (!req.is('application/json')) return next();
+    try {
+      req.body = parseGatewayRawBody(event);
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
 
   app.disable('x-powered-by');
   app.use((req, res, next) => {
@@ -543,7 +593,7 @@ export function createApp({ pool, storage, config, adapters = null }) {
   app.use(helmet());
   app.post(
     ['/api/v1/esign/webhooks/docuseal', '/webhook'],
-    express.raw({ type: 'application/json', limit: '1mb' }),
+    parseWebhookBody,
     async (req, res, next) => {
       try {
         const expected = Buffer.from(config.webhookSecret ?? '', 'utf8');
@@ -638,7 +688,7 @@ export function createApp({ pool, storage, config, adapters = null }) {
       }
     }
   );
-  app.use(express.json({ limit: '1mb' }));
+  app.use(parseJsonBody);
 
   app.get('/health', async (req, res, next) => {
     const startedAt = Date.now();

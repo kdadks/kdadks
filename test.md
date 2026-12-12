@@ -19,7 +19,10 @@ production credentials.
    with `Authorization`, `Content-Type`, and `apikey` requested; confirm it
    returns 204 with the matching CORS headers. Confirm an unconfigured origin
    returns 403. Then confirm `GET /health` reports `{"status":"ok"}` and the
-   bucket is private.
+   bucket is private. Send a valid JSON body to the protected upload-url route
+   without a bearer token and confirm it returns 401. Send JSON to the webhook
+   without its secret and confirm it returns 401; these verify Edge event-body
+   parsing without creating signing records.
 4. Issue short-lived test JWTs from a trusted test backend. Confirm missing,
    expired, wrong-issuer, wrong-audience, malformed-tenant, and cross-tenant
    document requests are rejected.
