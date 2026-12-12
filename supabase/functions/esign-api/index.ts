@@ -26,6 +26,19 @@ let expressHandler: ReturnType<typeof serverless> | undefined;
 
 class PayloadTooLargeError extends Error {}
 
+async function traceStage<T>(name: string, operation: () => Promise<T>): Promise<T> {
+  const startedAt = Date.now();
+  console.log(`[esign-api] ${name}: started`);
+  try {
+    const result = await operation();
+    console.log(`[esign-api] ${name}: completed in ${Date.now() - startedAt}ms`);
+    return result;
+  } catch (error) {
+    console.error(`[esign-api] ${name}: failed after ${Date.now() - startedAt}ms`);
+    throw error;
+  }
+}
+
 function stripFunctionPrefix(pathname: string): string {
   for (const prefix of FUNCTION_PREFIXES) {
     if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
@@ -103,14 +116,19 @@ Deno.serve(async (request) => {
   if (preflightResponse) return preflightResponse;
 
   try {
-    const event = await toLambdaEvent(request);
-    runtimePromise ??= createEsignRuntime();
-    const runtime = await runtimePromise;
-    expressHandler ??= serverless(createApp({
-      ...runtime,
-      adapters: { docuseal: runtime.docuseal }
-    }));
-    const result = await expressHandler(event, {});
+    const event = await traceStage("request conversion", () => toLambdaEvent(request));
+    const initialization = runtimePromise ??= traceStage("runtime initialization", createEsignRuntime);
+    const runtime = await traceStage("runtime availability", () => initialization);
+    if (!expressHandler) {
+      console.log("[esign-api] Express app initialization: started");
+      expressHandler = serverless(createApp({
+        ...runtime,
+        adapters: { docuseal: runtime.docuseal }
+      }));
+      console.log("[esign-api] Express app initialization: completed");
+    }
+    const handler = expressHandler;
+    const result = await traceStage("Express request handling", () => handler(event, {}));
     return toResponse(result);
   } catch (error) {
     if (error instanceof PayloadTooLargeError) {

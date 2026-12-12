@@ -641,10 +641,14 @@ export function createApp({ pool, storage, config, adapters = null }) {
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/health', async (req, res, next) => {
+    const startedAt = Date.now();
+    console.log('eSign health database check: started');
     try {
       await pool.query('SELECT 1');
+      console.log(`eSign health database check: completed in ${Date.now() - startedAt}ms`);
       res.json({ status: 'ok' });
     } catch (error) {
+      console.error(`eSign health database check: failed after ${Date.now() - startedAt}ms`);
       next(error);
     }
   });
