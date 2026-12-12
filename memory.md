@@ -1,6 +1,6 @@
 # Project Memory — KDADKS Website
 
-> Auto-updated by AI agent after every implementation. Last updated: 2026-12-11 19:40 (Switch eSign Edge Function Postgres pool to npm:postgres with prepare: false and 5s connect timeout.)
+> Auto-updated by AI agent after every implementation. Last updated: 2026-12-11 20:00 (Add supabase/functions/tsconfig.json and types.d.ts for IDE TypeScript resolution.)
 
 A comprehensive knowledge base for the KDADKS website codebase. This file serves as a single source of truth for project architecture, conventions, patterns, menu structures, and key implementation details.
 
@@ -1515,6 +1515,6 @@ Under `/admin/finance`, statutory tax reporting is implemented as an entity-adap
 - DocuSeal completion is not an independent cryptographic/legal assessment by this service and must not be presented as proof of AES/QES or compliance in India and the EU.
 - `DOCUSEAL_API_BASE_URL` defaults to `https://api.docuseal.com`; `DOCUSEAL_API_KEY` is a Supabase Edge Function secret. `ESIGN_STORAGE_SECRET_KEY` is server-only and is used by the Edge runtime for private Storage operations. Netlify `ESIGN_API_BASE_URL` must point to `https://<project-ref>.supabase.co/functions/v1/esign-api`.
 - Migrations are append-only. `002_csc_remote_signing.sql` remains historical migration history; `003_docuseal_submissions.sql` adds the in-flight/unknown submission states and unique provider reference.
-- Supabase Edge Function sources live under `supabase/functions/`; `supabase/config.toml` disables gateway JWT verification so the API can validate its own short-lived JWT and the webhook/worker can validate their dedicated secrets. `services/esign-api/scripts/schedule-worker.sql` schedules the worker; its URL, publishable key, and worker secret must first be stored in Vault. Do not commit credentials.
+- Supabase Edge Function sources live under `supabase/functions/`; `supabase/config.toml` disables gateway JWT verification so the API can validate its own short-lived JWT and the webhook/worker can validate their dedicated secrets. `supabase/functions/tsconfig.json` and `supabase/functions/types.d.ts` provide IDE TypeScript types for `Deno` and `npm:` imports without affecting Deno bundling. `services/esign-api/scripts/schedule-worker.sql` schedules the worker; its URL, publishable key, and worker secret must first be stored in Vault. Do not commit credentials.
 - Service tests run with `npm test` and mock DocuSeal. `test.md` covers signed upload/download URLs, registry-backed contract/quote flows, owner-first signing, tenant isolation, webhook deduplication, outbox retry, and cleanup. The Edge Functions have not been deployed or run against a live Supabase project in this session.
 - Provider research before the DocuSeal switch: CodeB's public CSC v2 documentation describes software-backed self-signed credentials and disclaims advanced/QES status; Cleverbase's CSC service was only a partner-access candidate, with Indian nationality/onboarding eligibility unconfirmed. These providers are not part of the current runtime.

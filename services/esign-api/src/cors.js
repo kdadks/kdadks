@@ -1,3 +1,8 @@
+/**
+ * @param {string | null} origin
+ * @param {Set<string>} allowedOrigins
+ * @returns {Record<string, string>}
+ */
 export function getCorsHeaders(origin, allowedOrigins) {
   if (!origin || !allowedOrigins.has(origin)) return {};
   return {
@@ -6,6 +11,11 @@ export function getCorsHeaders(origin, allowedOrigins) {
   };
 }
 
+/**
+ * @param {Request} request
+ * @param {Set<string>} allowedOrigins
+ * @returns {Response | null}
+ */
 export function createCorsPreflightResponse(request, allowedOrigins) {
   if (request.method !== 'OPTIONS') return null;
 
