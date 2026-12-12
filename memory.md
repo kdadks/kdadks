@@ -1,6 +1,6 @@
 # Project Memory — KDADKS Website
 
-> Auto-updated by AI agent after every implementation. Last updated: 2026-12-12 16:26 (Parse Edge Function JSON and webhook bodies without Node stream readers.)
+> Auto-updated by AI agent after every implementation. Last updated: 2026-12-12 16:42 (Label eSign network failures by request stage.)
 
 A comprehensive knowledge base for the KDADKS website codebase. This file serves as a single source of truth for project architecture, conventions, patterns, menu structures, and key implementation details.
 
@@ -1509,6 +1509,7 @@ Under `/admin/finance`, statutory tax reporting is implemented as an entity-adap
 - `src/documentTypes.js` is the authoritative `CONTRACT`/`QUOTE` registry for signer roles, mode, expiry, retention, email 2FA, and required permission. `POST /signing-requests/upload-url` issues a one-time signed Storage upload, then `POST /signing-requests` validates/hashes the stored PDF, inserts document/request/signers and initial audit in one transaction, and submits to DocuSeal.
 - Original PDFs are uploaded directly to a private Supabase Storage bucket, validated to 25 MB, and SHA-256 hashed. Edge runtime initialization creates a missing private PDF-only bucket and rejects public buckets. Completed PDFs are hashed/stored privately; the API verifies them and returns a short-lived signed download URL.
 - Admin → Contracts offers a signature action that generates a separate signing PDF linked to the contract UUID; normal PDF generation remains unchanged. Party A (internal owner) signs first; Party B becomes eligible only after owner completion. Admin → Quotes similarly sends the quote to its customer.
+- `src/services/esignService.ts` annotates rejected network requests with their eSign stage (authorization, Edge API method/path, private Storage upload, or invitation) without logging tokens, signed URLs, or request bodies.
 - On completed status, the API stores the signed PDF and hash in the private eSign storage/database; the Admin flow also marks both parties signed and the existing contract active.
 - DocuSeal API requests use `X-Auth-Token`. Submission sends disable provider invitation emails and return eligible signer URLs only to the trusted backend; sequential workflows expose only signers DocuSeal has made eligible. These capability URLs are never stored in the audit log. Netlify verifies the exact signer/link against eSign status before sending email.
 - PDF signatures use DocuSeal text tags whose roles match each signer role, e.g. `{{Signature;role=Signer1;type=signature}}`. Roles default to `Signer1`, `Signer2`, etc. Sequential and parallel signing map to DocuSeal's `preserved` and `random` order settings.

@@ -12,6 +12,19 @@ interface EsignRequestOptions {
   body?: FormData | string;
 }
 
+async function fetchWithStage(
+  stage: string,
+  input: RequestInfo | URL,
+  init?: RequestInit
+): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'Network request failed';
+    throw new Error(`${stage}: ${reason}`);
+  }
+}
+
 async function readJsonResponse<T>(response: Response): Promise<T> {
   const contentType = response.headers.get('content-type') ?? '';
   if (!/\bjson\b/i.test(contentType)) {
@@ -35,14 +48,18 @@ async function getApiCredentials(
   if (error || !session?.access_token) {
     throw new Error('Sign in again before using eSign');
   }
-  const response = await fetch('/.netlify/functions/esign-token', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${session.access_token}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({ tenant_id: tenantId, document_type: documentType })
-  });
+  const response = await fetchWithStage(
+    'eSign authorization request failed',
+    '/.netlify/functions/esign-token',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ tenant_id: tenantId, document_type: documentType })
+    }
+  );
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(result.message || 'You are not authorized to send this contract for signature');
@@ -60,14 +77,19 @@ async function apiRequest<T>(
   documentType: 'CONTRACT' | 'QUOTE' = 'CONTRACT'
 ): Promise<T> {
   const credentials = await getApiCredentials(tenantId, documentType);
-  const response = await fetch(`${credentials.api_base_url}/api/v1/esign${path}`, {
-    ...options,
-    headers: {
-      apikey: supabasePublishableKey,
-      Authorization: `Bearer ${credentials.token}`,
-      ...(options.headers ?? {})
+  const method = options.method ?? 'GET';
+  const response = await fetchWithStage(
+    `eSign API ${method} ${path} failed`,
+    `${credentials.api_base_url}/api/v1/esign${path}`,
+    {
+      ...options,
+      headers: {
+        apikey: supabasePublishableKey,
+        Authorization: `Bearer ${credentials.token}`,
+        ...(options.headers ?? {})
+      }
     }
-  });
+  );
   const result = await readJsonResponse<Record<string, unknown>>(response);
   if (!response.ok) {
     const message = typeof result.message === 'string'
@@ -145,6 +167,10 @@ export const esignService = {
       .from(upload.bucket)
       .uploadToSignedUrl(upload.storage_key, upload.upload_token, input.pdf, {
         contentType: 'application/pdf'
+      })
+      .catch((error: unknown) => {
+        const reason = error instanceof Error ? error.message : 'Network request failed';
+        throw new Error(`Private Storage upload failed: ${reason}`);
       });
     if (uploadResult.error) {
       throw new Error(`The signing PDF could not be uploaded: ${uploadResult.error.message}`);
@@ -221,23 +247,27 @@ export const esignService = {
     if (error || !session?.access_token) {
       throw new Error('Sign in again before sending a signing invitation');
     }
-    const response = await fetch('/.netlify/functions/esign-invite', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${session.access_token}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        tenant_id: tenantId,
-        document_type: documentType,
-        document_id: documentId,
-        signer_id: signer.id,
-        signer_email: signer.email,
-        signer_name: signer.name,
-        contract_title: contractTitle,
-        signing_url: signer.signing_url
-      })
-    });
+    const response = await fetchWithStage(
+      'Signing invitation request failed',
+      '/.netlify/functions/esign-invite',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          tenant_id: tenantId,
+          document_type: documentType,
+          document_id: documentId,
+          signer_id: signer.id,
+          signer_email: signer.email,
+          signer_name: signer.name,
+          contract_title: contractTitle,
+          signing_url: signer.signing_url
+        })
+      }
+    );
     if (!response.ok) {
       const result = await response.json().catch(() => ({}));
       throw new Error(result.message || 'The signing link could not be emailed');

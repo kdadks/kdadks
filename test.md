@@ -79,6 +79,9 @@ database, and a DocuSeal test account.
 1. Select the matching company entity in Admin → Contracts and use the
    send-for-signature action. Confirm the normal PDF download still works
    unchanged.
+   If a request fails, verify the modal identifies the failed authorization,
+   Edge API method/path, or private Storage stage. Check status before retrying;
+   never retry a request marked `UNKNOWN`.
 2. Enter the owner (Party A) and customer (Party B) email addresses. Confirm
    the generated signing copy has a `Signer1` field for Party A and a `Signer2`
    field for Party B, with sequential order fixed.
