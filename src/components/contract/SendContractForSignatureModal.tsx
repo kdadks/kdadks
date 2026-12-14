@@ -258,6 +258,16 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
             <div className="flex gap-2 rounded-md bg-red-50 p-3 text-sm text-red-700" role="alert">
               <AlertCircle className="h-5 w-5 shrink-0" />
               <span>{errorMessage}</span>
+              {statusLookupFailed && (
+                <button
+                  type="button"
+                  onClick={() => void refreshStatus()}
+                  disabled={loadingStatus}
+                  className="ml-auto shrink-0 font-medium underline disabled:opacity-50"
+                >
+                  Retry check
+                </button>
+              )}
             </div>
           )}
 

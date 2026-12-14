@@ -12,14 +12,26 @@ interface EsignRequestOptions {
   body?: FormData | string;
 }
 
+const ESIGN_REQUEST_TIMEOUT_MS = 20_000;
+
+function isTimeoutError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'TimeoutError';
+}
+
 async function fetchWithStage(
   stage: string,
   input: RequestInfo | URL,
   init?: RequestInit
 ): Promise<Response> {
   try {
-    return await fetch(input, init);
+    return await fetch(input, {
+      ...init,
+      signal: AbortSignal.timeout(ESIGN_REQUEST_TIMEOUT_MS)
+    });
   } catch (error) {
+    if (isTimeoutError(error)) {
+      throw new Error(`${stage}: request timed out after ${ESIGN_REQUEST_TIMEOUT_MS / 1000} seconds`);
+    }
     const reason = error instanceof Error ? error.message : 'Network request failed';
     throw new Error(`${stage}: ${reason}`);
   }
@@ -35,7 +47,10 @@ async function readJsonResponse<T>(response: Response): Promise<T> {
   }
   try {
     return await response.json() as T;
-  } catch {
+  } catch (error) {
+    if (isTimeoutError(error)) {
+      throw new Error(`The eSign API response timed out after ${ESIGN_REQUEST_TIMEOUT_MS / 1000} seconds`);
+    }
     throw new Error('The eSign API returned malformed JSON. Check the API or proxy logs.');
   }
 }
@@ -60,7 +75,12 @@ async function getApiCredentials(
       body: JSON.stringify({ tenant_id: tenantId, document_type: documentType })
     }
   );
-  const result = await response.json().catch(() => ({}));
+  const result = await response.json().catch((error: unknown) => {
+    if (isTimeoutError(error)) {
+      throw new Error(`The eSign authorization response timed out after ${ESIGN_REQUEST_TIMEOUT_MS / 1000} seconds`);
+    }
+    return {};
+  });
   if (!response.ok) {
     throw new Error(result.message || 'You are not authorized to send this contract for signature');
   }

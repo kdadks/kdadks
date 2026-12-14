@@ -81,7 +81,9 @@ database, and a DocuSeal test account.
    unchanged.
    If a request fails, verify the modal identifies the failed authorization,
    Edge API method/path, or private Storage stage. Check status before retrying;
-   never retry a request marked `UNKNOWN`.
+   never retry a request marked `UNKNOWN`. If an authorization or status
+   request is stalled, confirm the modal exits its loading state with a timeout
+   error and allows the user to retry the status check.
 2. Enter the owner (Party A) and customer (Party B) email addresses. Confirm
    the generated signing copy has a `Signer1` field for Party A and a `Signer2`
    field for Party B, with sequential order fixed.
