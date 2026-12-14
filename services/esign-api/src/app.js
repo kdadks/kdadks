@@ -22,6 +22,19 @@ function httpError(status, code, message) {
   return error;
 }
 
+async function traceStage(name, operation) {
+  const startedAt = Date.now();
+  console.log(`[esign-api] ${name}: started`);
+  try {
+    const result = await operation();
+    console.log(`[esign-api] ${name}: completed in ${Date.now() - startedAt}ms`);
+    return result;
+  } catch (error) {
+    console.error(`[esign-api] ${name}: failed after ${Date.now() - startedAt}ms`);
+    throw error;
+  }
+}
+
 function requireUuid(value, field) {
   if (!UUID_PATTERN.test(value ?? '')) {
     throw httpError(400, 'INVALID_ID', `${field} must be a UUID`);
@@ -331,8 +344,10 @@ export async function refreshDocusealStatus({
   identity,
   documentId
 }) {
-  const context = await inTenantTransaction(pool, identity, (client) =>
-    getDocumentContext(client, identity.tenantId, documentId)
+  const context = await traceStage('status context read', () =>
+    inTenantTransaction(pool, identity, (client) =>
+      getDocumentContext(client, identity.tenantId, documentId)
+    )
   );
   if (!context) {
     throw httpError(404, 'DOCUMENT_NOT_FOUND', 'Document not found');
@@ -350,7 +365,9 @@ export async function refreshDocusealStatus({
 
   let submission;
   try {
-    submission = await docuseal.getSubmission(request.provider_reference);
+    submission = await traceStage('DocuSeal status lookup', () =>
+      docuseal.getSubmission(request.provider_reference)
+    );
   } catch (error) {
     if (error instanceof DocusealApiError) {
       throw httpError(502, 'DOCUSEAL_PROVIDER_FAILED', 'DocuSeal status could not be retrieved');
@@ -378,7 +395,7 @@ export async function refreshDocusealStatus({
 
   let anotherRefreshStoredPdf = false;
   try {
-    await inTenantTransaction(pool, identity, async (client) => {
+    await traceStage('status persistence', () => inTenantTransaction(pool, identity, async (client) => {
       await client.query(
         `SELECT id FROM esign.documents
           WHERE tenant_id = $1 AND id = $2
@@ -478,7 +495,7 @@ export async function refreshDocusealStatus({
           ]
         );
       }
-    });
+    }));
     if (anotherRefreshStoredPdf && signedStorageKey) {
       const cleanup = await storage.from(config.storageBucket).remove([signedStorageKey]);
       if (cleanup.error) {
@@ -496,8 +513,10 @@ export async function refreshDocusealStatus({
     throw error;
   }
 
-  const refreshed = await inTenantTransaction(pool, identity, (client) =>
-    getDocumentContext(client, identity.tenantId, documentId)
+  const refreshed = await traceStage('refreshed status read', () =>
+    inTenantTransaction(pool, identity, (client) =>
+      getDocumentContext(client, identity.tenantId, documentId)
+    )
   );
   return { ...refreshed, signingUrls: providerState.signingUrls };
 }
@@ -1541,17 +1560,19 @@ export function createApp({ pool, storage, config, adapters = null }) {
   router.get('/documents/by-reference/:reference/status', async (req, res, next) => {
     try {
       const reference = requireUuid(req.params.reference, 'external reference');
-      const documentId = await inTenantTransaction(pool, req.esignIdentity, async (client) => {
-        const result = await client.query(
-          `SELECT id
-             FROM esign.documents
-             WHERE tenant_id = $1 AND external_reference = $2
-             ORDER BY created_at DESC
-             LIMIT 1`,
-          [req.esignIdentity.tenantId, reference]
-        );
-        return result.rows[0]?.id;
-      });
+      const documentId = await traceStage('contract reference lookup', () =>
+        inTenantTransaction(pool, req.esignIdentity, async (client) => {
+          const result = await client.query(
+            `SELECT id
+               FROM esign.documents
+               WHERE tenant_id = $1 AND external_reference = $2
+               ORDER BY created_at DESC
+               LIMIT 1`,
+            [req.esignIdentity.tenantId, reference]
+          );
+          return result.rows[0]?.id;
+        })
+      );
       if (!documentId) {
         throw httpError(404, 'DOCUMENT_NOT_FOUND', 'No eSign document exists for this contract');
       }
