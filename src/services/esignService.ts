@@ -12,7 +12,7 @@ interface EsignRequestOptions {
   body?: FormData | string;
 }
 
-const ESIGN_REQUEST_TIMEOUT_MS = 20_000;
+const ESIGN_REQUEST_TIMEOUT_MS = 45_000;
 
 function isTimeoutError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'TimeoutError';
