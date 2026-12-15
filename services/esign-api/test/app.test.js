@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { SignJWT } from 'jose';
 import { createApp, parseGatewayJsonBody, parseGatewayRawBody } from '../src/app.js';
+import { createEsignHandler, mapDocusealSubmission } from '../src/core.js';
 import { createCorsPreflightResponse, getCorsHeaders } from '../src/cors.js';
 
 const jwtSecret = 'test-secret-with-more-than-thirty-two-bytes';
@@ -811,4 +812,90 @@ test('Edge Function answers CORS preflight without initializing the eSign runtim
   }), allowedOrigins);
   assert.equal(rejected?.status, 403);
   assert.deepEqual(getCorsHeaders('https://untrusted.example.test', allowedOrigins), {});
+});
+
+test('DocuSeal awaiting signers without sent_at still expose sequential signing links', () => {
+  const docuseal = {
+    getSigningUrl: (submitter) => submitter.embed_src ?? null
+  };
+  const localSigners = [
+    { id: signerId, signing_order: 1 },
+    { id: secondSignerId, signing_order: 2 }
+  ];
+
+  const initial = mapDocusealSubmission({
+    id: 500,
+    status: 'awaiting',
+    submitters: [
+      { external_id: signerId, status: 'awaiting', sent_at: null, embed_src: 'https://docuseal.com/s/first' },
+      { external_id: secondSignerId, status: 'awaiting', sent_at: null, embed_src: 'https://docuseal.com/s/second' }
+    ]
+  }, localSigners, docuseal, 'SEQUENTIAL');
+
+  assert.equal(initial.requestStatus, 'SENT');
+  assert.equal(initial.signerStatuses.get(signerId), 'PENDING');
+  assert.equal(initial.signerStatuses.get(secondSignerId), 'PENDING');
+  assert.equal(initial.signingUrls.get(signerId), 'https://docuseal.com/s/first');
+  assert.equal(initial.signingUrls.has(secondSignerId), false);
+
+  const afterFirst = mapDocusealSubmission({
+    id: 500,
+    status: 'pending',
+    submitters: [
+      {
+        external_id: signerId,
+        status: 'completed',
+        completed_at: '2026-12-01T10:00:00.000Z',
+        embed_src: 'https://docuseal.com/s/first'
+      },
+      { external_id: secondSignerId, status: 'awaiting', sent_at: null, embed_src: 'https://docuseal.com/s/second' }
+    ]
+  }, localSigners, docuseal, 'SEQUENTIAL');
+
+  assert.equal(afterFirst.requestStatus, 'IN_PROGRESS');
+  assert.equal(afterFirst.signerStatuses.get(signerId), 'SIGNED');
+  assert.equal(afterFirst.signingUrls.has(signerId), false);
+  assert.equal(afterFirst.signingUrls.get(secondSignerId), 'https://docuseal.com/s/second');
+
+  const parallel = mapDocusealSubmission({
+    id: 500,
+    status: 'awaiting',
+    submitters: [
+      { external_id: signerId, status: 'awaiting', embed_src: 'https://docuseal.com/s/first' },
+      { external_id: secondSignerId, status: 'awaiting', embed_src: 'https://docuseal.com/s/second' }
+    ]
+  }, localSigners, docuseal, 'PARALLEL');
+
+  assert.equal(parallel.signingUrls.get(signerId), 'https://docuseal.com/s/first');
+  assert.equal(parallel.signingUrls.get(secondSignerId), 'https://docuseal.com/s/second');
+});
+
+test('framework-agnostic Edge handler processes requests without Express or serverless-http', async () => {
+  const token = await createToken();
+  const handle = createEsignHandler({
+    pool: createPool(async (sql) => {
+      if (sql.includes('FROM esign.documents')) return { rows: [], rowCount: 0 };
+      return { rows: [{ '?column?': 1 }], rowCount: 1 };
+    }),
+    storage: {},
+    config: {
+      jwtSecret,
+      jwtIssuer: 'https://test.example',
+      jwtAudience: 'kdadks-esign-api',
+      storageBucket: 'test-bucket',
+      allowedOrigins: []
+    }
+  });
+
+  const health = await handle({ method: 'GET', path: '/health', headers: new Headers() });
+  assert.equal(health.status, 200);
+  assert.deepEqual(health.body, { status: 'ok' });
+
+  const notFound = await handle({
+    method: 'GET',
+    path: `/api/v1/esign/documents/by-reference/${documentId}/status`,
+    headers: new Headers({ authorization: `Bearer ${token}` })
+  });
+  assert.equal(notFound.status, 404);
+  assert.equal(notFound.body.error, 'DOCUMENT_NOT_FOUND');
 });

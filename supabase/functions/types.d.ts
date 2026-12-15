@@ -67,17 +67,3 @@ declare module "npm:postgres@3.4.7" {
     options?: PostgresOptions
   ): PostgresSql;
 }
-
-declare module "serverless-http" {
-  type ServerlessHandler = (
-    event: unknown,
-    context: unknown
-  ) => Promise<{
-    statusCode?: number;
-    headers?: Record<string, string | number | string[]>;
-    body?: string;
-    isBase64Encoded?: boolean;
-  }>;
-
-  export default function serverless(app: unknown): ServerlessHandler;
-}

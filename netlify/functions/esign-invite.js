@@ -76,9 +76,20 @@ exports.handler = async (event) => {
       documentType,
       user.email
     );
+    const normalizedSignerName = signer_name.trim();
+    const normalizedTitle = contract_title.trim();
+    const normalizedSignerEmail = signer_email.trim().toLowerCase();
+    const supabaseKey =
+      process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
     const statusResponse = await fetch(
       `${api_base_url}/api/v1/esign/documents/${body.document_id}/status`,
-      { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15000) }
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(supabaseKey ? { apikey: supabaseKey } : {})
+        },
+        signal: AbortSignal.timeout(35000)
+      }
     );
     if (!statusResponse.ok) {
       throw new EsignAuthError(502, 'The eSign service could not verify this invitation');
@@ -86,11 +97,11 @@ exports.handler = async (event) => {
     const document = await statusResponse.json();
     const signer = document.signers?.find((item) =>
       item.id === body.signer_id &&
-      item.email?.toLowerCase() === signer_email.trim().toLowerCase() &&
-      item.name === signer_name &&
+      item.email?.toLowerCase() === normalizedSignerEmail &&
+      item.name?.trim() === normalizedSignerName &&
       item.signing_url === signing_url
     );
-    if (!signer || document.id !== body.document_id || document.title !== contract_title) {
+    if (!signer || document.id !== body.document_id || document.title?.trim() !== normalizedTitle) {
       throw new EsignAuthError(403, 'This signing link is not active for the specified signer and contract');
     }
 

@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { refreshDocusealStatus } from './app.js';
+import { refreshDocusealStatus } from './core.js';
 import { appendAudit } from './audit.js';
 
 async function inTenantTransaction(pool, tenantId, operation) {

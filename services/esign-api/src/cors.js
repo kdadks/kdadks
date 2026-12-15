@@ -1,4 +1,16 @@
 /**
+ * @param {string | undefined | null} rawOrigins
+ * @param {string} [fallback]
+ * @returns {string[]}
+ */
+export function parseAllowedOrigins(rawOrigins, fallback = 'https://kdadks.com') {
+  return (rawOrigins || fallback)
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+}
+
+/**
  * @param {string | null} origin
  * @param {Set<string>} allowedOrigins
  * @returns {Record<string, string>}

@@ -1,30 +1,30 @@
-import serverless from "serverless-http";
-import { createApp } from "../../../services/esign-api/src/app.js";
-import { createCorsPreflightResponse, getCorsHeaders } from "../../../services/esign-api/src/cors.js";
+import { Buffer } from "node:buffer";
+import { createEsignHandler } from "../../../services/esign-api/src/core.js";
+import {
+  createCorsPreflightResponse,
+  getCorsHeaders,
+  parseAllowedOrigins
+} from "../../../services/esign-api/src/cors.js";
 import { createEsignRuntime } from "../_shared/esign-runtime.ts";
 
-type LambdaEvent = {
-  httpMethod: string;
-  path: string;
-  headers: Record<string, string>;
-  queryStringParameters: Record<string, string> | null;
-  body?: string;
-  isBase64Encoded: boolean;
-};
-
-type LambdaResponse = {
-  statusCode?: number;
-  headers?: Record<string, string | number | string[]>;
-  body?: string;
-  isBase64Encoded?: boolean;
-};
-
 const FUNCTION_PREFIXES = ["/functions/v1/esign-api", "/esign-api"];
-const MAX_FUNCTION_BODY_BYTES = 2 * 1024 * 1024;
-let runtimePromise: ReturnType<typeof createEsignRuntime> | undefined;
-let expressHandler: ReturnType<typeof serverless> | undefined;
+const MAX_JSON_BODY_BYTES = 1024 * 1024;
+const MAX_PDF_UPLOAD_BYTES = 25 * 1024 * 1024;
+const MAX_MULTIPART_BODY_BYTES = 26 * 1024 * 1024;
 
-class PayloadTooLargeError extends Error {}
+let runtimePromise: ReturnType<typeof createEsignRuntime> | undefined;
+let esignHandler: ReturnType<typeof createEsignHandler> | undefined;
+
+class RequestParseError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
 
 async function traceStage<T>(name: string, operation: () => Promise<T>): Promise<T> {
   const startedAt = Date.now();
@@ -53,109 +53,131 @@ function getRuntime() {
   return traceStage("runtime availability", () => initialization);
 }
 
-function toBase64(bytes: Uint8Array): string {
-  let binary = "";
-  const chunkSize = 0x8000;
-  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+async function readBoundedBytes(request: Request, maxBytes: number, code: string, message: string) {
+  const contentLength = Number(request.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    throw new RequestParseError(413, code, message);
   }
-  return btoa(binary);
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  if (bytes.byteLength > maxBytes) {
+    throw new RequestParseError(413, code, message);
+  }
+  return Buffer.from(bytes);
 }
 
-async function toLambdaEvent(request: Request): Promise<LambdaEvent> {
-  const url = new URL(request.url);
-  const path = stripFunctionPrefix(url.pathname);
-  const event: LambdaEvent = {
-    httpMethod: request.method,
-    path,
-    headers: Object.fromEntries(request.headers.entries()),
-    queryStringParameters: Object.fromEntries(url.searchParams.entries()),
-    isBase64Encoded: false
-  };
+async function parseEdgeRequest(request: Request, pathname: string) {
+  const method = request.method.toUpperCase();
+  if (method === "GET" || method === "HEAD") {
+    return { method, path: pathname, headers: request.headers };
+  }
 
-  if (request.method !== "GET" && request.method !== "HEAD") {
+  const contentType = (request.headers.get("content-type") ?? "").toLowerCase();
+  if (contentType.includes("multipart/form-data")) {
     const contentLength = Number(request.headers.get("content-length"));
-    if (Number.isFinite(contentLength) && contentLength > MAX_FUNCTION_BODY_BYTES) {
-      throw new PayloadTooLargeError();
+    if (Number.isFinite(contentLength) && contentLength > MAX_MULTIPART_BODY_BYTES) {
+      throw new RequestParseError(
+        413,
+        "PAYLOAD_TOO_LARGE",
+        "Upload PDFs directly to private Storage instead."
+      );
     }
-    const body = new Uint8Array(await request.arrayBuffer());
-    if (body.byteLength > MAX_FUNCTION_BODY_BYTES) throw new PayloadTooLargeError();
-    if (body.length) {
-      event.body = toBase64(body);
-      event.isBase64Encoded = true;
+    const form = await request.formData();
+    const body: Record<string, string> = {};
+    let file: { buffer: Buffer; mimetype: string } | null = null;
+    for (const [key, value] of form.entries()) {
+      if (typeof value === "string") {
+        body[key] = value;
+      } else if (key === "file") {
+        if (value.size > MAX_PDF_UPLOAD_BYTES) {
+          throw new RequestParseError(413, "FILE_TOO_LARGE", "PDF uploads are limited to 25 MB");
+        }
+        file = {
+          buffer: Buffer.from(await value.arrayBuffer()),
+          mimetype: value.type || "application/octet-stream"
+        };
+      }
+    }
+    return { method, path: pathname, headers: request.headers, body, file };
+  }
+
+  const rawBody = await readBoundedBytes(
+    request,
+    MAX_JSON_BODY_BYTES,
+    "PAYLOAD_TOO_LARGE",
+    "Request body exceeds 1 MB"
+  );
+  if (pathname === "/api/v1/esign/webhooks/docuseal" || pathname === "/webhook") {
+    return {
+      method,
+      path: pathname,
+      headers: request.headers,
+      rawBody: contentType.includes("application/json") ? rawBody : undefined
+    };
+  }
+
+  let body: Record<string, unknown> = {};
+  if (contentType.includes("application/json") && rawBody.byteLength > 0) {
+    try {
+      body = JSON.parse(rawBody.toString("utf8")) as Record<string, unknown>;
+    } catch {
+      throw new RequestParseError(400, "INVALID_JSON", "Request body must contain valid JSON");
     }
   }
-  return event;
-}
-
-function toResponse(result: LambdaResponse): Response {
-  const headers = new Headers();
-  for (const [name, value] of Object.entries(result.headers ?? {})) {
-    if (Array.isArray(value)) {
-      for (const item of value) headers.append(name, String(item));
-    } else {
-      headers.set(name, String(value));
-    }
-  }
-  headers.delete("content-length");
-  headers.delete("transfer-encoding");
-
-  const body = result.isBase64Encoded
-    ? Uint8Array.from(atob(result.body ?? ""), (character) => character.charCodeAt(0))
-    : result.body ?? null;
-  return new Response(body, {
-    status: result.statusCode ?? 200,
-    headers
-  });
+  return { method, path: pathname, headers: request.headers, body };
 }
 
 Deno.serve(async (request) => {
-  const allowedOrigins = new Set(
-    (Deno.env.get("ESIGN_ALLOWED_ORIGINS") || "https://kdadks.com")
-      .split(",")
-      .map((origin) => origin.trim())
-      .filter(Boolean)
-  );
+  const allowedOrigins = new Set(parseAllowedOrigins(Deno.env.get("ESIGN_ALLOWED_ORIGINS")));
   const corsHeaders = getCorsHeaders(request.headers.get("origin"), allowedOrigins);
   const preflightResponse = createCorsPreflightResponse(request, allowedOrigins);
   if (preflightResponse) return preflightResponse;
 
   const pathname = stripFunctionPrefix(new URL(request.url).pathname);
+  const baseHeaders = {
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    ...corsHeaders
+  };
+
   try {
     if (request.method === "GET" && pathname === "/health") {
       const runtime = await getRuntime();
       await traceStage("health database query", () => runtime.pool.query("SELECT 1"));
-      return Response.json(
-        { status: "ok" },
-        { headers: { "Cache-Control": "no-store", ...corsHeaders } }
-      );
+      return Response.json({ status: "ok" }, { headers: baseHeaders });
     }
 
-    const event = await traceStage("request conversion", () => toLambdaEvent(request));
+    const parsed = await traceStage("request conversion", () =>
+      parseEdgeRequest(request, pathname)
+    );
     const runtime = await getRuntime();
-    if (!expressHandler) {
-      console.log("[esign-api] Express app initialization: started");
-      expressHandler = serverless(createApp({
+    if (!esignHandler) {
+      esignHandler = createEsignHandler({
         ...runtime,
         adapters: { docuseal: runtime.docuseal }
-      }));
-      console.log("[esign-api] Express app initialization: completed");
+      });
     }
-    const handler = expressHandler;
-    const result = await traceStage("Express request handling", () => handler(event, {}));
-    return toResponse(result);
+    const handler = esignHandler;
+    const result = await traceStage("eSign request handling", () => handler(parsed));
+    return Response.json(result.body, {
+      status: result.status,
+      headers: {
+        ...baseHeaders,
+        ...(result.headers ?? {})
+      }
+    });
   } catch (error) {
-    if (error instanceof PayloadTooLargeError) {
+    if (error instanceof RequestParseError) {
       return Response.json(
-        { error: "PAYLOAD_TOO_LARGE", message: "Upload PDFs directly to private Storage instead." },
-        { status: 413, headers: { "Cache-Control": "no-store", ...corsHeaders } }
+        { error: error.code, message: error.message },
+        { status: error.status, headers: baseHeaders }
       );
     }
     runtimePromise = undefined;
+    esignHandler = undefined;
     console.error("eSign Edge Function failed:", error);
     return Response.json(
       { error: "ESIGN_API_UNAVAILABLE", message: "The eSign API is temporarily unavailable" },
-      { status: 500, headers: { "Cache-Control": "no-store", ...corsHeaders } }
+      { status: 500, headers: baseHeaders }
     );
   }
 });

@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { DocusealClient } from "../../../services/esign-api/src/adapters/docusealClient.js";
+import { parseAllowedOrigins } from "../../../services/esign-api/src/cors.js";
 import { EsignPostgresPool } from "./postgres.ts";
 
 function required(name: string): string {
@@ -57,10 +58,7 @@ export async function createEsignRuntime() {
     webhookSecret: Deno.env.get("ESIGN_WEBHOOK_SECRET"),
     outboxUrl: Deno.env.get("ESIGN_OUTBOX_URL"),
     outboxSecret: Deno.env.get("ESIGN_OUTBOX_SECRET"),
-    allowedOrigins: (Deno.env.get("ESIGN_ALLOWED_ORIGINS") || "https://kdadks.com")
-      .split(",")
-      .map((origin) => origin.trim())
-      .filter(Boolean)
+    allowedOrigins: parseAllowedOrigins(Deno.env.get("ESIGN_ALLOWED_ORIGINS"))
   };
 
   return { pool, storage, config, docuseal };

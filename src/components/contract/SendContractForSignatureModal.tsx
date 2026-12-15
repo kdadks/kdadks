@@ -49,6 +49,8 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
   const [actorEmail, setActorEmail] = useState('');
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const completionSyncStarted = useRef(false);
+  const onSuccessRef = useRef(onSuccess);
+  onSuccessRef.current = onSuccess;
 
   const refreshStatus = async (showErrors = true) => {
     setLoadingStatus(true);
@@ -94,7 +96,7 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
         if (!contract.signed_by_party_b) {
           await contractService.signContract(contract.id, 'party_b');
         }
-        onSuccess('Both parties signed. The signed PDF is stored privately and the contract is marked active.');
+        onSuccessRef.current('Both parties signed. The signed PDF is stored privately and the contract is marked active.');
       } catch (error) {
         completionSyncStarted.current = false;
         setErrorMessage(
@@ -105,7 +107,7 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
       }
     };
     void syncContractSignatures();
-  }, [documentStatus?.status, contract.id, contract.signed_by_party_a, contract.signed_by_party_b, onSuccess]);
+  }, [documentStatus?.status, contract.id, contract.signed_by_party_a, contract.signed_by_party_b]);
 
   const handleSend = async () => {
     let actor: { id: string; email: string };
@@ -115,8 +117,9 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
       setErrorMessage(error instanceof Error ? error.message : 'Could not verify the signed-in user');
       return;
     }
+    const contractTitle = contract.contract_title.trim();
     const preparedSigners = signers.map((signer, index) => ({
-      name: index === 0 ? contract.party_a_name : contract.party_b_name,
+      name: (index === 0 ? contract.party_a_name : contract.party_b_name).trim(),
       email: index === 0 ? actor.email : signer.email.trim(),
       role: index === 0 ? 'CompanySigner' : 'Customer',
       signing_order: index + 1,
@@ -155,7 +158,7 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
         const request = await esignService.createSigningRequest({
           tenantId: company.id,
           documentType: 'CONTRACT',
-          title: contract.contract_title,
+          title: contractTitle,
           sourceId: contract.id,
           pdf: pdf.output('blob'),
           fileName: filename,
@@ -165,7 +168,7 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
         documentId = request.document_id;
         for (const signer of request.signers.filter((item) => item.signing_url)) {
           try {
-            await esignService.emailInvite(company.id, documentId, signer, contract.contract_title);
+            await esignService.emailInvite(company.id, documentId, signer, contractTitle);
           } catch {
             failedInvites.push(signer.email);
           }
@@ -178,7 +181,7 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
         const response = await esignService.send(company.id, documentId);
         for (const signer of response.signers.filter((item) => item.signing_url)) {
           try {
-            await esignService.emailInvite(company.id, documentId, signer, contract.contract_title);
+            await esignService.emailInvite(company.id, documentId, signer, contractTitle);
           } catch {
             failedInvites.push(signer.email);
           }
@@ -190,7 +193,7 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
       }
       const status = await esignService.getStatusByContract(company.id, contract.id);
       setDocumentStatus(status);
-      onSuccess(failedInvites.length
+      onSuccessRef.current(failedInvites.length
         ? 'Signing request created; at least one invitation email failed.'
         : 'Signing request created and invitation email sent.');
     } catch (error) {
@@ -206,8 +209,8 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
     setEmailingSignerId(signer.id);
     setErrorMessage('');
     try {
-      await esignService.emailInvite(company.id, documentStatus.id, signer, contract.contract_title);
-      onSuccess(`Signing invitation sent to ${signer.email}.`);
+      await esignService.emailInvite(company.id, documentStatus.id, signer, contract.contract_title.trim());
+      onSuccessRef.current(`Signing invitation sent to ${signer.email}.`);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'The invitation email could not be sent');
     } finally {
