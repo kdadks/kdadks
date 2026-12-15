@@ -1,6 +1,6 @@
 # Project Memory — KDADKS Website
 
-> Auto-updated by AI agent after every implementation. Last updated: 2026-12-15 15:32 (Use CompanySettings company_name and email for Party A signer in contract eSign.)
+> Auto-updated by AI agent after every implementation. Last updated: 2026-12-15 16:08 (Fix manual income creation failing with 428C9 on generated column net_amount.)
 
 A comprehensive knowledge base for the KDADKS website codebase. This file serves as a single source of truth for project architecture, conventions, patterns, menu structures, and key implementation details.
 
@@ -684,6 +684,7 @@ Invoice numbers are generated strictly per legal entity to ensure sequence indep
 - `formatAmountInWords()` converts numbers to words (Indian system: crore/lakh/thousand)
 - Responsive column wrapping via jsPDF `splitTextToSize`: Customer names (e.g. `customer.company_name` / `party_b_name`), attention lines, addresses, contact lines, tax fields, and company names in Quote (`QuoteManagement.tsx`), Contract (`contractPDFGenerator.ts`), and Invoice (`InvoiceManagement.tsx` download & email PDFs) are wrapped to column width bounds (85mm for two-column Bill To/From, `columnWidth` for Contract Parties and Signature blocks), preventing horizontal truncation on long customer names (e.g. `IRL-2026-0006`).
 - **Dashboard tile currency convention:** Admin dashboard stat tiles (`InvoiceManagement.tsx`, `IncomeManagement.tsx`) MUST derive their currency code from the active `selectedCompany` entity (`getCompanyCurrency(selectedCompany)` / `selectedCompany?.country?.currency_code`) rather than defaulting to `'INR'`, so Ireland-entity tiles render `€` and India-entity tiles render `₹`.
+- **Manual transactions (`manual_transactions.net_amount`):** `net_amount` is a PostgreSQL `GENERATED ALWAYS` column (`013_expense_finance_management.sql`). `CreateTransactionData` (`src/types/finance.ts`) omits `net_amount`, `IncomeEntryModal.handleSubmit` (`IncomeManagement.tsx`) excludes `net_amount` from `onSave`, and `financeService.ts` strips DB-generated/read-only columns (`net_amount`, `id`, `transaction_number`, `created_at`, `updated_at`) via `sanitizeManualTransactionPayload()` in both `createTransaction` and `updateTransaction`.
 
 ### Multi-Entity Filtering
 

@@ -56,7 +56,6 @@ export interface CreateTransactionData {
   category?: string;
   amount: number;
   tax_amount?: number;
-  net_amount?: number;
   currency?: string;
   // Multi-currency fields
   original_currency_code?: string;

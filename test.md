@@ -108,3 +108,12 @@ Run this workflow using a test employee or `TEST_AGENT_` prefixed document and c
 3. Click **Edit** on an admin-generated document, modify a subset of fields (leaving other fields untouched), and click **Save & Regenerate PDF**.
 4. Confirm the newly generated PDF (for both regular employee and intern documents) includes both the updated fields and all untouched fields from `document_data`, and retains the official Indian IT document formatting (Ref. No., Date, confidentiality marking, structured tables, `en-IN` currency formatting, and `Page X of Y` footer).
 5. Click the **Download** button in the `/admin/hr/employees/documents` table row (and in the Preview modal) and confirm it downloads the latest regenerated PDF rather than a stale/cached version.
+
+## Admin Manual Income (`/admin/income/create`)
+
+Run this workflow using a `TEST_AGENT_` prefixed title and delete the test entry immediately afterward.
+
+1. Open `/admin/income/create` (or click **Add Income** on `/admin/income`), fill in a `TEST_AGENT_` prefixed title, amount, tax amount, category, and date, and submit.
+2. Confirm the `manual_transactions` insert succeeds without a `428C9` generated-column error on `net_amount`, and the new row displays the computed `net_amount` (`amount - tax_amount`) in the table.
+3. Edit the test entry and save; confirm the update succeeds and recalculates `net_amount`.
+4. Delete the `TEST_AGENT_` entry via the table delete action so no test data remains.

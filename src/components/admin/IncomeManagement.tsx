@@ -884,7 +884,6 @@ const IncomeEntryModal: React.FC<{
       amount: origAmount,
       original_amount: origAmount,
       tax_amount: taxAmt,
-      net_amount: netAmt,
       exchange_rate: exRate,
       inr_amount: origAmount * exRate,
       inr_tax_amount: taxAmt * exRate,

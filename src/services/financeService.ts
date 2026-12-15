@@ -36,6 +36,19 @@ export type {
   VATReportPDFOptions
 };
 
+// Strip DB-generated / read-only columns before inserting or updating manual_transactions
+const sanitizeManualTransactionPayload = (
+  payload: Partial<CreateTransactionData> & { company_settings_id?: string | null }
+): Record<string, unknown> => {
+  const sanitized: Record<string, unknown> = { ...payload };
+  delete sanitized.net_amount;
+  delete sanitized.created_at;
+  delete sanitized.updated_at;
+  delete sanitized.id;
+  delete sanitized.transaction_number;
+  return sanitized;
+};
+
 // ==================== SERVICE ====================
 
 export const financeService = {
@@ -148,9 +161,14 @@ export const financeService = {
       companySettingsId = (await this.getIndianCompanyId()) || undefined;
     }
 
+    const insertData = sanitizeManualTransactionPayload({
+      ...transactionData,
+      company_settings_id: companySettingsId
+    });
+
     const { data, error } = await supabase
       .from('manual_transactions')
-      .insert({ ...transactionData, company_settings_id: companySettingsId })
+      .insert(insertData)
       .select()
       .single();
 
@@ -159,13 +177,7 @@ export const financeService = {
   },
 
   async updateTransaction(id: string, updates: Partial<CreateTransactionData>): Promise<ManualTransaction> {
-    // Remove computed columns
-    const updateData = { ...(updates as any) };
-    delete updateData.net_amount;
-    delete updateData.created_at;
-    delete updateData.updated_at;
-    delete updateData.id;
-    delete updateData.transaction_number;
+    const updateData = sanitizeManualTransactionPayload(updates);
 
     const { data, error } = await supabase
       .from('manual_transactions')
