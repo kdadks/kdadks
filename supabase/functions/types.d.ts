@@ -10,6 +10,29 @@ declare module "npm:@supabase/supabase-js@2" {
     public: boolean;
   }
 
+  export interface StorageBucketApi {
+    createSignedUploadUrl(
+      path: string,
+      options?: { upsert?: boolean }
+    ): Promise<{ data: { signedUrl: string; token: string; path: string } | null; error: { message: string } | null }>;
+    upload(
+      path: string,
+      body: unknown,
+      options?: { contentType?: string; upsert?: boolean }
+    ): Promise<{ data: { path: string } | null; error: { message: string } | null }>;
+    download(
+      path: string
+    ): Promise<{ data: Blob | null; error: { message: string } | null }>;
+    createSignedUrl(
+      path: string,
+      expiresIn: number,
+      options?: { download?: string | boolean }
+    ): Promise<{ data: { signedUrl: string } | null; error: { message: string } | null }>;
+    remove(
+      paths: string[]
+    ): Promise<{ data: unknown; error: { message: string } | null }>;
+  }
+
   export interface StorageClient {
     storage: {
       getBucket(id: string): Promise<{
@@ -27,6 +50,7 @@ declare module "npm:@supabase/supabase-js@2" {
         data: StorageBucket | null;
         error: { message: string } | null;
       }>;
+      from(id: string): StorageBucketApi;
     };
   }
 

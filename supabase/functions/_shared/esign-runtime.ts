@@ -19,15 +19,16 @@ export async function createEsignRuntime() {
   const storageSecret = required("ESIGN_STORAGE_SECRET_KEY");
   const storageBucket = required("ESIGN_STORAGE_BUCKET");
   const pool = new EsignPostgresPool(required("ESIGN_DATABASE_URL"));
-  const storage = createClient(supabaseUrl, storageSecret, {
+  const supabaseAdmin = createClient(supabaseUrl, storageSecret, {
     auth: { persistSession: false, autoRefreshToken: false }
   });
-  const bucketResult = await storage.storage.getBucket(storageBucket);
+  const storage = supabaseAdmin.storage;
+  const bucketResult = await storage.getBucket(storageBucket);
   if (bucketResult.error && String(bucketResult.error.statusCode) !== "404") {
     throw new Error(`Could not inspect eSign storage bucket: ${bucketResult.error.message}`);
   }
   if (!bucketResult.data) {
-    const created = await storage.storage.createBucket(storageBucket, {
+    const created = await storage.createBucket(storageBucket, {
       public: false,
       fileSizeLimit: 25 * 1024 * 1024,
       allowedMimeTypes: ["application/pdf"]

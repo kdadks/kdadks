@@ -125,11 +125,15 @@ function unavailableIntegrationResponse() {
 }
 
 function extractWebhookSubmissionReference(payload) {
+  const eventType = String(payload?.event_type ?? payload?.event ?? payload?.type ?? '').toLowerCase();
+  const isSubmissionEvent =
+    eventType.startsWith('submission.') || Array.isArray(payload?.data?.submitters);
   const candidates = [
     payload?.data?.submission?.id,
     payload?.submission?.id,
     payload?.data?.submission_id,
-    payload?.submission_id
+    payload?.submission_id,
+    ...(isSubmissionEvent ? [payload?.data?.id] : [])
   ];
   const value = candidates.find((candidate) =>
     typeof candidate === 'string' || Number.isInteger(candidate)
@@ -798,11 +802,11 @@ async function handleCreateSigningRequest(
       }
       if (
         roleDefinition.signerType === 'INTERNAL' &&
-        (!identity.actorEmail ||
-          email !== identity.actorEmail ||
-          input.user_id !== identity.actorId)
+        input.user_id !== undefined &&
+        input.user_id !== null &&
+        input.user_id !== identity.actorId
       ) {
-        throw httpError(403, 'INTERNAL_SIGNER_MISMATCH', 'The internal signer must be the authenticated user');
+        throw httpError(403, 'INTERNAL_SIGNER_MISMATCH', 'The internal signer user_id does not match the authenticated actor');
       }
       return {
         id: randomUUID(),
@@ -980,6 +984,12 @@ async function handleCreateSigningRequest(
       });
     } catch (error) {
       const unknown = error.mayHaveCreated === true;
+      console.error('DocuSeal createSubmission failed:', {
+        documentId,
+        requestId,
+        statusCode: error.statusCode ?? null,
+        detail: error.detail ?? null
+      });
       await inTenantTransaction(pool, identity, async (client) => {
         await client.query(
           `UPDATE esign.signing_requests SET status = $3
@@ -996,15 +1006,21 @@ async function handleCreateSigningRequest(
           documentId,
           requestId,
           eventType: unknown ? 'DOCUSEAL_SUBMISSION_OUTCOME_UNKNOWN' : 'DOCUSEAL_SUBMISSION_REJECTED',
-          eventData: { idempotencyKey }
+          eventData: {
+            idempotencyKey,
+            statusCode: Number.isInteger(error.statusCode) ? error.statusCode : null
+          }
         });
       });
+      const rejectionHint = !unknown && error.statusCode
+        ? ` (HTTP ${error.statusCode}${error.detail ? `: ${error.detail}` : ''})`
+        : '';
       throw httpError(
         unknown ? 503 : 502,
         unknown ? 'DOCUSEAL_SUBMISSION_OUTCOME_UNKNOWN' : 'DOCUSEAL_SUBMISSION_FAILED',
         unknown
           ? 'DocuSeal may have accepted the request. Reconcile it before retrying.'
-          : 'DocuSeal rejected the signing request.'
+          : `DocuSeal rejected the signing request${rejectionHint}.`
       );
     }
 
@@ -1404,6 +1420,12 @@ async function handleSendDocument({ identity, params }, { pool, storage, config,
     });
   } catch (error) {
     const mayHaveCreated = error.mayHaveCreated === true;
+    console.error('DocuSeal send submission failed:', {
+      documentId,
+      requestId: reservation.request.id,
+      statusCode: error.statusCode ?? null,
+      detail: error.detail ?? null
+    });
     await inTenantTransaction(pool, identity, async (client) => {
       await client.query(
         `UPDATE esign.signing_requests SET status = $3
@@ -1427,12 +1449,15 @@ async function handleSendDocument({ identity, params }, { pool, storage, config,
         }
       });
     });
+    const rejectionHint = !mayHaveCreated && error.statusCode
+      ? ` (HTTP ${error.statusCode}${error.detail ? `: ${error.detail}` : ''})`
+      : '';
     throw httpError(
       mayHaveCreated ? 503 : 502,
       mayHaveCreated ? 'DOCUSEAL_SUBMISSION_OUTCOME_UNKNOWN' : 'DOCUSEAL_SUBMISSION_FAILED',
       mayHaveCreated
         ? 'DocuSeal may have created the submission; do not retry automatically'
-        : 'DocuSeal did not create the submission'
+        : `DocuSeal did not create the submission${rejectionHint}`
     );
   }
 

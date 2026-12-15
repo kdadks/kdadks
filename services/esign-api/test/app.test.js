@@ -223,10 +223,9 @@ test('one-step contract request freezes, hashes, and submits company-first signe
         signers: [
           {
             name: 'Owner',
-            email: 'owner@example.test',
+            email: 'company-signer@example.test',
             role: 'CompanySigner',
-            signing_order: 1,
-            user_id: actorId
+            signing_order: 1
           },
           {
             name: 'Customer',
@@ -883,6 +882,7 @@ test('framework-agnostic Edge handler processes requests without Express or serv
       jwtIssuer: 'https://test.example',
       jwtAudience: 'kdadks-esign-api',
       storageBucket: 'test-bucket',
+      webhookSecret: 'webhook-secret',
       allowedOrigins: []
     }
   });
@@ -898,4 +898,17 @@ test('framework-agnostic Edge handler processes requests without Express or serv
   });
   assert.equal(notFound.status, 404);
   assert.equal(notFound.body.error, 'DOCUMENT_NOT_FOUND');
+
+  const webhook = await handle({
+    method: 'POST',
+    path: '/webhook',
+    headers: new Headers({ 'x-esign-webhook-secret': 'webhook-secret' }),
+    rawBody: Buffer.from(JSON.stringify({
+      event_type: 'submission.completed',
+      data: { id: 15038055, submitters: [] }
+    }))
+  });
+  // Confirms submission.id was extracted from data.id and looked up in tenant_for_provider_reference.
+  assert.equal(webhook.status, 404);
+  assert.equal(webhook.body.error, 'SUBMISSION_NOT_FOUND');
 });

@@ -84,9 +84,7 @@ database, and a DocuSeal test account.
    never retry a request marked `UNKNOWN`. If an authorization or status
    request is stalled, confirm the modal exits its loading state with a timeout
    error and allows the user to retry the status check.
-2. Enter the owner (Party A) and customer (Party B) email addresses. Confirm
-   the generated signing copy has a `Signer1` field for Party A and a `Signer2`
-   field for Party B, with sequential order fixed.
+2. Confirm Party A defaults to the selected company entity's name and email from Company Settings (`company_name` / `email`), enter the customer (Party B) email address, and confirm the generated signing copy has a `CompanySigner` field for Party A and a `Customer` field for Party B with sequential order fixed.
 3. Confirm only Party A receives the first invitation. Sign as Party A, return
    to the contract status panel, and refresh. Confirm Party B becomes eligible
    only after Party A's signature, then email Party B's signing link.

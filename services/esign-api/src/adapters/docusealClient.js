@@ -4,11 +4,12 @@ const MAX_SIGNED_PDF_BYTES = 25 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 30_000;
 
 export class DocusealApiError extends Error {
-  constructor(message, { statusCode = null, mayHaveCreated = false } = {}) {
+  constructor(message, { statusCode = null, mayHaveCreated = false, detail = null } = {}) {
     super(message);
     this.name = 'DocusealApiError';
     this.statusCode = statusCode;
     this.mayHaveCreated = mayHaveCreated;
+    this.detail = detail;
   }
 }
 
@@ -104,8 +105,29 @@ export class DocusealClient {
     }
 
     if (!response.ok) {
+      let detail = null;
+      try {
+        const raw = await response.text();
+        if (raw) {
+          try {
+            const parsed = JSON.parse(raw);
+            detail = String(parsed.error ?? parsed.message ?? raw).slice(0, 300);
+          } catch {
+            detail = raw.slice(0, 300);
+          }
+        }
+      } catch {
+        detail = null;
+      }
+      console.error('DocuSeal API error response:', {
+        path,
+        method,
+        statusCode: response.status,
+        detail
+      });
       throw new DocusealApiError('DocuSeal rejected the request', {
         statusCode: response.status,
+        detail,
         mayHaveCreated: isCreateRequest &&
           (response.status >= 500 || response.status === 408)
       });

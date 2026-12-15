@@ -24,9 +24,9 @@ function isHttpStatus(error: unknown, status: number): boolean {
     (error as Error & { status?: number }).status === status;
 }
 
-function getDefaultSigners(): SignerForm[] {
+function getDefaultSigners(companyEmail?: string): SignerForm[] {
   return [
-    { email: '' },
+    { email: companyEmail?.trim() ?? '' },
     { email: '' }
   ];
 }
@@ -37,7 +37,7 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
   onClose,
   onSuccess
 }) => {
-  const [signers, setSigners] = useState<SignerForm[]>(getDefaultSigners);
+  const [signers, setSigners] = useState<SignerForm[]>(() => getDefaultSigners(company.email));
   const [documentStatus, setDocumentStatus] = useState<EsignDocumentStatus | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [statusLookupFailed, setStatusLookupFailed] = useState(false);
@@ -46,7 +46,6 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
   const [emailingSignerId, setEmailingSignerId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [emailFailures, setEmailFailures] = useState<string[]>([]);
-  const [actorEmail, setActorEmail] = useState('');
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const completionSyncStarted = useRef(false);
   const onSuccessRef = useRef(onSuccess);
@@ -80,10 +79,8 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
   }, [company.id, contract.id]);
 
   useEffect(() => {
-    void esignService.getAuthenticatedActor()
-      .then((actor) => setActorEmail(actor.email))
-      .catch(() => setActorEmail(''));
-  }, []);
+    setSigners(getDefaultSigners(company.email));
+  }, [company.id, company.email]);
 
   useEffect(() => {
     if (documentStatus?.status !== 'COMPLETED' || completionSyncStarted.current) return;
@@ -110,26 +107,20 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
   }, [documentStatus?.status, contract.id, contract.signed_by_party_a, contract.signed_by_party_b]);
 
   const handleSend = async () => {
-    let actor: { id: string; email: string };
-    try {
-      actor = await esignService.getAuthenticatedActor();
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Could not verify the signed-in user');
-      return;
-    }
     const contractTitle = contract.contract_title.trim();
+    const partyAName = (company.company_name || contract.party_a_name).trim();
+    const partyBName = contract.party_b_name.trim();
     const preparedSigners = signers.map((signer, index) => ({
-      name: (index === 0 ? contract.party_a_name : contract.party_b_name).trim(),
-      email: index === 0 ? actor.email : signer.email.trim(),
+      name: index === 0 ? partyAName : partyBName,
+      email: signer.email.trim(),
       role: index === 0 ? 'CompanySigner' : 'Customer',
-      signing_order: index + 1,
-      ...(index === 0 ? { user_id: actor.id } : {})
+      signing_order: index + 1
     }));
     const needsSignerSetup = !documentStatus?.signers.length;
-    if (needsSignerSetup && preparedSigners.some((signer, index) =>
-    !signer.name || (index > 0 && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signer.email))
+    if (needsSignerSetup && preparedSigners.some((signer) =>
+      !signer.name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signer.email)
     )) {
-      setErrorMessage('Enter a valid name and email address for every signer.');
+      setErrorMessage('Enter a valid name and email address for every signer (check Company Settings email for Party A).');
       return;
     }
     if (documentStatus?.status === 'UNKNOWN') {
@@ -150,6 +141,7 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
       }
       let documentId = documentStatus?.id;
       const failedInvites: string[] = [];
+      let invitedCount = 0;
       if (!documentId) {
         const pdf = await generateContractPDF(contract, company, {
           docusealSigners: preparedSigners.map(({ name, role }) => ({ name, role }))
@@ -166,7 +158,9 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
           signers: preparedSigners
         });
         documentId = request.document_id;
-        for (const signer of request.signers.filter((item) => item.signing_url)) {
+        const eligibleSigners = request.signers.filter((item) => item.signing_url);
+        invitedCount = eligibleSigners.length;
+        for (const signer of eligibleSigners) {
           try {
             await esignService.emailInvite(company.id, documentId, signer, contractTitle);
           } catch {
@@ -179,7 +173,9 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
           await esignService.addSigners(company.id, documentId, preparedSigners, 'SEQUENTIAL');
         }
         const response = await esignService.send(company.id, documentId);
-        for (const signer of response.signers.filter((item) => item.signing_url)) {
+        const eligibleSigners = response.signers.filter((item) => item.signing_url);
+        invitedCount = eligibleSigners.length;
+        for (const signer of eligibleSigners) {
           try {
             await esignService.emailInvite(company.id, documentId, signer, contractTitle);
           } catch {
@@ -193,9 +189,13 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
       }
       const status = await esignService.getStatusByContract(company.id, contract.id);
       setDocumentStatus(status);
-      onSuccessRef.current(failedInvites.length
-        ? 'Signing request created; at least one invitation email failed.'
-        : 'Signing request created and invitation email sent.');
+      onSuccessRef.current(
+        failedInvites.length
+          ? 'Signing request created; at least one invitation email failed.'
+          : invitedCount === 0
+            ? 'Signing request created. Click "Email signing link" below if a signer link is available.'
+            : 'Signing request created and Party A invitation email sent.'
+      );
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Could not send this contract for signature');
       await refreshStatus(false);
@@ -353,24 +353,26 @@ const SendContractForSignatureModal: React.FC<SendContractForSignatureModalProps
                 The generated signing copy includes a field for each signer.
               </p>
               {signers.map((signer, index) => {
-                const signerName = index === 0 ? contract.party_a_name : contract.party_b_name;
+                const signerName = index === 0
+                  ? (company.company_name || contract.party_a_name)
+                  : contract.party_b_name;
                 const signerRole = index === 0
-                  ? 'Contract owner · Party A · signs first'
-                  : 'Customer · Party B · signs second';
+                  ? 'Company signer (from Company Settings) · Party A · signs first'
+                  : 'Customer · Party B · signs second (invited after Party A signs)';
                 return (
                   <label key={index} className="block rounded-md border p-3 text-sm">
                     <span className="mb-1 block font-medium text-gray-800">{signerName}</span>
                     <span className="mb-2 block text-xs text-gray-500">{signerRole}</span>
                     <span className="mb-1 block text-gray-700">Email</span>
                     <input
-                      value={index === 0 ? actorEmail : signer.email}
+                      value={signer.email}
                       onChange={(event) => setSigners((current) => current.map((item, signerIndex) =>
                         signerIndex === index ? { email: event.target.value } : item
                       ))}
                       className="w-full rounded border px-3 py-2"
                       type="email"
                       maxLength={320}
-                      disabled={index === 0}
+                      placeholder={index === 0 ? 'Company Settings email (e.g. contact@kdadks.com)' : 'Customer email'}
                     />
                   </label>
                 );
