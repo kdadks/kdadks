@@ -138,12 +138,12 @@ const SubscriptionReporting: React.FC = () => {
         const endStr = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`;
 
         let newQ = supabase
-          .from('subscriptions')
+          .from('customer_subscriptions')
           .select('id', { count: 'exact', head: true })
           .gte('created_at', start)
           .lte('created_at', endStr + 'T23:59:59');
         let churnQ = supabase
-          .from('subscriptions')
+          .from('customer_subscriptions')
           .select('id', { count: 'exact', head: true })
           .in('status', ['cancelled', 'expired'])
           .gte('updated_at', start)

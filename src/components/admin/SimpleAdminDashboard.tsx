@@ -524,7 +524,7 @@ const SimpleAdminDashboard: React.FC = () => {
         })(),
         (async () => {
           try {
-            let q = supabase.from('subscriptions').select('id, status')
+            let q = supabase.from('customer_subscriptions').select('id, status')
             if (companyId) q = q.eq('company_settings_id', companyId)
             const { data } = await q
             return {
