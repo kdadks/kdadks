@@ -27,7 +27,7 @@
  *
  * Required env vars (loaded from .env automatically):
  *   VITE_SUPABASE_URL         – e.g. https://xxxx.supabase.co
- *   SUPABASE_SECRET_KEY       – new secret key  (or SUPABASE_SERVICE_ROLE_KEY)
+ *   SUPABASE_SECRET_KEY       – server-side secret key
  *
  * Optional env vars (enables auto-execution via Supabase Management API):
  *   SUPABASE_ACCESS_TOKEN     – personal access token from supabase.com/account/tokens
@@ -59,14 +59,14 @@ function loadEnv() {
 loadEnv();
 
 const SUPABASE_URL  = process.env.VITE_SUPABASE_URL  || process.env.SUPABASE_URL || '';
-const SECRET_KEY    = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const SECRET_KEY    = process.env.SUPABASE_SECRET_KEY || '';
 const ACCESS_TOKEN  = process.env.SUPABASE_ACCESS_TOKEN || '';
 // Extract project ref from URL (https://<ref>.supabase.co)
 const PROJECT_REF   = process.env.SUPABASE_PROJECT_REF
   || (SUPABASE_URL.match(/https:\/\/([^.]+)\.supabase\.co/)?.[1] ?? '');
 
 if (!SUPABASE_URL || !SECRET_KEY) {
-  console.error('❌  Missing required env vars: VITE_SUPABASE_URL and SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY)');
+  console.error('❌  Missing required env vars: VITE_SUPABASE_URL and SUPABASE_SECRET_KEY');
   process.exit(1);
 }
 

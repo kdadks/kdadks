@@ -15,9 +15,7 @@ exports.handler = async (event) => {
   }
 
   const supabaseUrl = process.env.VITE_SUPABASE_URL;
-  const supabaseServiceKey =
-    process.env.SUPABASE_SECRET_KEY ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseServiceKey = process.env.SUPABASE_SECRET_KEY;
 
   if (!supabaseUrl || !supabaseServiceKey) {
     return {
@@ -26,7 +24,7 @@ exports.handler = async (event) => {
       body: JSON.stringify({
         success: false,
         users: [],
-        message: 'SUPABASE_SERVICE_ROLE_KEY or SUPABASE_SECRET_KEY not configured on server',
+        message: 'SUPABASE_SECRET_KEY not configured on server',
       }),
     };
   }

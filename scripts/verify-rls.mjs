@@ -24,7 +24,7 @@ loadEnv();
 
 const SUPABASE_URL   = process.env.VITE_SUPABASE_URL || '';
 const PUBLISHABLE    = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '';
-const SECRET         = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const SECRET         = process.env.SUPABASE_SECRET_KEY || '';
 
 if (!SUPABASE_URL || !SECRET) {
   console.error('❌  Missing VITE_SUPABASE_URL or SUPABASE_SECRET_KEY');
