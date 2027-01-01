@@ -26,6 +26,7 @@ function getSupabaseAdmin() {
     throw new EsignAuthError(500, 'Supabase server credentials are not configured');
   }
   return createClient(url, key, {
+    db: { schema: 'kdadks' },
     auth: { autoRefreshToken: false, persistSession: false }
   });
 }

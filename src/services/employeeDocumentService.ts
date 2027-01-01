@@ -28,7 +28,7 @@ export interface DocumentFilter {
   uploaded_by?: string;
 }
 
-const STORAGE_BUCKET = 'employee-documents';
+const STORAGE_BUCKET = 'kdadks-employee-documents';
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB limit
 const ALLOWED_MIME_TYPES = [
   'application/pdf',

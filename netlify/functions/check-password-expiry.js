@@ -10,7 +10,9 @@ const supabaseUrl = process.env.VITE_SUPABASE_URL;
 const supabaseServiceKey =
   process.env.SUPABASE_SECRET_KEY ||
   process.env.SUPABASE_SERVICE_ROLE_KEY;
-const supabase = createClient(supabaseUrl, supabaseServiceKey);
+const supabase = createClient(supabaseUrl, supabaseServiceKey, {
+  db: { schema: 'kdadks' }
+});
 
 // Email service configuration
 const RESEND_API_KEY = process.env.RESEND_API_KEY;

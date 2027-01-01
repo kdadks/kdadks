@@ -18,6 +18,9 @@ if (!isSupabaseConfigured) {
 
 // Always create a client, but with placeholder values if not configured
 export const supabase = createClient(supabaseUrl, supabasePublishableKey, {
+  db: {
+    schema: 'kdadks',
+  },
   auth: {
     persistSession: true,
     autoRefreshToken: true,

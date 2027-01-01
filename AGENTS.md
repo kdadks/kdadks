@@ -48,6 +48,12 @@ This command will scan the project for changes and update `memory.md` accordingl
 - Use `useToast()` for success/error notifications
 - Use `useConfirmDialog()` for destructive action confirmations
 - Multi-country support via `getCompanyTaxFields()` and `getCompanyBankingFields()` in `src/utils/taxUtils.ts`
+- **Database & Schema Architecture (Shared Supabase `lyywvmoxtlovvxknpkpw`):**
+  - All KDADKS tables/views/RPCs live in the dedicated **`kdadks`** schema (NOT `public`, which belongs exclusively to ITwala).
+  - Always configure Supabase clients with `db: { schema: 'kdadks' }` (`src/config/supabase.ts` and all `netlify/functions/` clients).
+  - eSign tables live in the separate, unexposed **`esign`** schema (accessed via `ESIGN_DATABASE_URL` / `esign_app` role).
+  - Storage buckets are prefixed with **`kdadks-`**: `kdadks-admin-documents`, `kdadks-contract-attachments`, `kdadks-employee-documents`, `kdadks-esign-private`, `kdadks-invoices`, `kdadks-itsm-attachments` (**private + `createSignedUrl()`**), and `kdadks-company-branding` (**public**).
+  - **Shared Auth Isolation (Fail-Closed):** Never rely on `TO authenticated` or `auth.role() = 'authenticated'` alone. Every RLS policy and server endpoint must enforce `kdadks.has_app_access('kdadks')` (checking server-only `raw_app_meta_data.apps` containing `'kdadks'`). Never use `raw_user_meta_data` for authorization, and never prefix `SUPABASE_SECRET_KEY` with `VITE_`.
 - Run `npm run lint` and `npm run build` after making changes
 - `.env` is gitignored — never commit environment credentials
 

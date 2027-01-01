@@ -116,7 +116,7 @@ export class PDFBrandingService {
 
       // Upload to Supabase Storage
       const { data: _uploadData, error: uploadError } = await supabase.storage
-        .from('company-branding')
+        .from('kdadks-company-branding')
         .upload(fileName, file, {
           cacheControl: '3600',
           upsert: true
@@ -129,7 +129,7 @@ export class PDFBrandingService {
 
       // Get public URL
       const { data: urlData } = supabase.storage
-        .from('company-branding')
+        .from('kdadks-company-branding')
         .getPublicUrl(fileName);
 
       return {
@@ -232,12 +232,12 @@ export class PDFBrandingService {
         try {
           // Extract file path from the storage URL
           const urlParts = storageUrlToDelete.split('/');
-          const bucketIndex = urlParts.findIndex(part => part === 'company-branding');
+          const bucketIndex = urlParts.findIndex(part => part === 'kdadks-company-branding');
           if (bucketIndex !== -1 && bucketIndex < urlParts.length - 1) {
             const filePath = urlParts.slice(bucketIndex + 1).join('/');
             
             const { error: deleteError } = await supabase.storage
-              .from('company-branding')
+              .from('kdadks-company-branding')
               .remove([filePath]);
 
             if (deleteError) {

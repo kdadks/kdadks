@@ -16,7 +16,7 @@ import type {
 import { createZipBlob, triggerBlobDownload, downloadFileFromUrl } from '../utils/zipUtils';
 
 export class AdminDocumentService {
-  public static readonly BUCKET_NAME = 'admin-documents';
+  public static readonly BUCKET_NAME = 'kdadks-admin-documents';
 
   /**
    * Sanitizes a file name for storage path
@@ -189,22 +189,22 @@ export class AdminDocumentService {
           });
 
         if (!uploadError) {
-          const { data: urlData } = supabase.storage
+          const { data: signedData } = await supabase.storage
             .from(this.BUCKET_NAME)
-            .getPublicUrl(storagePath);
-          fileUrl = urlData?.publicUrl || '';
+            .createSignedUrl(storagePath, 3600);
+          fileUrl = signedData?.signedUrl || '';
         } else {
           console.warn('Storage bucket upload failed, attempting fallback to employee-documents:', uploadError);
           const { error: fallbackError } = await supabase.storage
-            .from('employee-documents')
+            .from('kdadks-employee-documents')
             .upload(storagePath, file, { cacheControl: '3600', upsert: true });
 
           if (!fallbackError) {
-            storageBucket = 'employee-documents';
-            const { data: fbUrlData } = supabase.storage
-              .from('employee-documents')
-              .getPublicUrl(storagePath);
-            fileUrl = fbUrlData?.publicUrl || '';
+            storageBucket = 'kdadks-employee-documents';
+            const { data: fbSignedData } = await supabase.storage
+              .from('kdadks-employee-documents')
+              .createSignedUrl(storagePath, 3600);
+            fileUrl = fbSignedData?.signedUrl || '';
           }
         }
       } catch (err) {

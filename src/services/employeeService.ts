@@ -379,7 +379,7 @@ export const employeeService = {
     // Delete from storage if storage_path exists
     if (document?.storage_path) {
       const { error: storageError } = await supabase.storage
-        .from('employee-documents')
+        .from('kdadks-employee-documents')
         .remove([document.storage_path])
 
       if (storageError) {

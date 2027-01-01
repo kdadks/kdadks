@@ -125,6 +125,7 @@ function getSupabaseClient() {
 
   const { createClient } = require('@supabase/supabase-js');
   return createClient(supabaseUrl, supabaseKey, {
+    db: { schema: 'kdadks' },
     auth: { autoRefreshToken: false, persistSession: false },
   });
 }
@@ -227,7 +228,7 @@ exports.handler = async event => {
       const documentNumber = `${prefix}${String(nextSeq + index).padStart(4, '0')}`;
 
       const { error: uploadError } = await supabase.storage
-        .from('admin-documents')
+        .from('kdadks-admin-documents')
         .upload(storagePath, fileBuffer, {
           contentType: attachment.contentType,
           cacheControl: '3600',
@@ -238,16 +239,18 @@ exports.handler = async event => {
         throw new Error(`Failed to store attachment "${filename}": ${uploadError.message}`);
       }
 
-      const { data: urlData } = supabase.storage.from('admin-documents').getPublicUrl(storagePath);
+      const { data: signedData } = await supabase.storage
+        .from('kdadks-admin-documents')
+        .createSignedUrl(storagePath, 3600);
       const documentPayload = {
         document_number: documentNumber,
         title: filename,
         file_name: filename,
         file_size: fileBuffer.length,
         mime_type: attachment.contentType,
-        storage_bucket: 'admin-documents',
+        storage_bucket: 'kdadks-admin-documents',
         storage_path: storagePath,
-        file_url: urlData?.publicUrl || '',
+        file_url: signedData?.signedUrl || '',
         category: 'email_attachment',
         entity_type: 'email',
         entity_code: entityCode,
@@ -271,7 +274,7 @@ exports.handler = async event => {
 
       if (insertError || !insertedDocument) {
         const { error: cleanupError } = await supabase.storage
-          .from('admin-documents')
+          .from('kdadks-admin-documents')
           .remove([storagePath]);
         if (cleanupError) {
           console.error(`Failed to remove unattached file "${storagePath}":`, cleanupError);

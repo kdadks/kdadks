@@ -20,7 +20,7 @@ export const documentService = {
 
       // Upload file to storage
       const { data: uploadData, error: uploadError } = await supabase.storage
-        .from('employee-documents')
+        .from('kdadks-employee-documents')
         .upload(fileName, file, {
           cacheControl: '3600',
           upsert: true,
@@ -30,7 +30,7 @@ export const documentService = {
 
       // Get public URL
       const { data: { publicUrl } } = supabase.storage
-        .from('employee-documents')
+        .from('kdadks-employee-documents')
         .getPublicUrl(fileName);
 
       // Create document record in database
@@ -168,7 +168,7 @@ export const documentService = {
       // Delete from storage
       if (document?.file_path) {
         const { error: deleteError } = await supabase.storage
-          .from('employee-documents')
+          .from('kdadks-employee-documents')
           .remove([document.file_path]);
 
         if (deleteError) throw deleteError;

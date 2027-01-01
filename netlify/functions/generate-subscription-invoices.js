@@ -29,7 +29,9 @@ exports.handler = async (event) => {
     return { statusCode: 500, body: 'Missing Supabase credentials' };
   }
 
-  const supabase = createClient(supabaseUrl, supabaseKey);
+  const supabase = createClient(supabaseUrl, supabaseKey, {
+    db: { schema: 'kdadks' }
+  });
 
   const today = new Date().toISOString().split('T')[0];
   console.log(`[subscription-invoices] Running for date: ${today}`);

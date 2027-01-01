@@ -1,6 +1,6 @@
 # Project Memory — KDADKS Website
 
-> Auto-updated by AI agent after every implementation. Last updated: 2026-12-15 16:08 (Fix manual income creation failing with 428C9 on generated column net_amount.)
+> Auto-updated by AI agent after every implementation. Last updated: 2027-01-01 15:11 (Migrated KDADKS from dedicated Supabase project `npsptvuevwracyzzmktl` to shared project `lyywvmoxtlovvxknpkpw` under dedicated `kdadks` schema, separate unexposed `esign` schema, `kdadks-*` storage buckets, private + signed URLs, and fail-closed `raw_app_meta_data.apps` isolation.)
 
 A comprehensive knowledge base for the KDADKS website codebase. This file serves as a single source of truth for project architecture, conventions, patterns, menu structures, and key implementation details.
 
@@ -47,8 +47,9 @@ Whenever a code modification introduces new critical paths, adds new routes/comp
 | Styling      | Tailwind CSS 3.3.3                            |
 | Icons        | Lucide React 0.263.1                          |
 | Animations   | Framer Motion 10.16.4                         |
-| Backend      | Supabase (PostgreSQL) 2.52.1 with RLS         |
-| Auth         | Supabase Auth + Web Crypto PBKDF2 (Customers) via `simpleAuth.ts` & `customerAuthService.ts` |
+| Backend      | Supabase (PostgreSQL 15.8) shared project `lyywvmoxtlovvxknpkpw` — dedicated `kdadks` schema (Data API exposed), unexposed `esign` schema, isolated from ITwala (`public` schema) |
+| Auth         | Shared Supabase `auth.users` with fail-closed `raw_app_meta_data.apps` isolation (`["kdadks"]` vs `["itwala"]`; missing/empty = denied) + Web Crypto PBKDF2 (Customers) via `simpleAuth.ts` & `customerAuthService.ts` |
+| Storage      | `kdadks-*` prefixed buckets (`kdadks-admin-documents`, `kdadks-contract-attachments`, `kdadks-employee-documents`, `kdadks-esign-private`, `kdadks-invoices`, `kdadks-itsm-attachments` private + signed URLs; `kdadks-company-branding` public) |
 | Deployment   | Netlify (CI/CD via GitHub Actions)            |
 | Email        | Resend API + Microsoft 365 Exchange SMTP      |
 | Payments     | Stripe + PayPal                               |

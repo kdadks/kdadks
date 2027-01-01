@@ -2,7 +2,7 @@ import { supabase, isSupabaseConfigured } from '../config/supabase';
 import { ITSMAttachment } from '../types/itsm';
 
 export class ITSMAttachmentService {
-  private static readonly BUCKET_NAME = 'itsm-attachments';
+  private static readonly BUCKET_NAME = 'kdadks-itsm-attachments';
 
   /**
    * Upload an attachment file to Supabase storage or return mock fallback path
@@ -27,10 +27,10 @@ export class ITSMAttachmentService {
           .upload(storagePath, file, { cacheControl: '3600', upsert: true });
 
         if (!uploadError) {
-          const { data: urlData } = supabase.storage
+          const { data: signedData } = await supabase.storage
             .from(this.BUCKET_NAME)
-            .getPublicUrl(storagePath);
-          publicUrl = urlData?.publicUrl || '';
+            .createSignedUrl(storagePath, 3600);
+          publicUrl = signedData?.signedUrl || '';
         } else {
           console.warn('Supabase storage upload failed, using fallback URL:', uploadError);
         }
@@ -99,15 +99,17 @@ export class ITSMAttachmentService {
 
       if (error) throw error;
 
-      return (data || []).map((att) => {
-        const { data: urlData } = supabase.storage
-          .from(this.BUCKET_NAME)
-          .getPublicUrl(att.storage_path);
-        return {
-          ...att,
-          public_url: urlData?.publicUrl || '',
-        };
-      });
+      return await Promise.all(
+        (data || []).map(async (att) => {
+          const { data: signedData } = await supabase.storage
+            .from(this.BUCKET_NAME)
+            .createSignedUrl(att.storage_path, 3600);
+          return {
+            ...att,
+            public_url: signedData?.signedUrl || '',
+          };
+        })
+      );
     } catch (err) {
       console.error('getAttachmentsForTicket error:', err);
       return [];

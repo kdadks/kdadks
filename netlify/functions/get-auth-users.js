@@ -33,15 +33,37 @@ exports.handler = async (event) => {
 
   try {
     const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey, {
+      db: { schema: 'kdadks' },
       auth: {
         autoRefreshToken: false,
         persistSession: false,
       },
     });
 
+    // Require a valid KDADKS user JWT (never expose users anonymously or to ITwala)
+    const authHeader = event.headers?.authorization || event.headers?.Authorization || '';
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+    if (!bearer) {
+      return {
+        statusCode: 401,
+        headers,
+        body: JSON.stringify({ success: false, users: [], error: 'Authorization token required' }),
+      };
+    }
+
+    const { data: callerData, error: callerError } = await supabaseAdmin.auth.getUser(bearer);
+    const callerApps = callerData?.user?.app_metadata?.apps || [];
+    if (callerError || !callerData?.user || !Array.isArray(callerApps) || !callerApps.includes('kdadks')) {
+      return {
+        statusCode: 403,
+        headers,
+        body: JSON.stringify({ success: false, users: [], error: 'Forbidden: KDADKS app access required' }),
+      };
+    }
+
     const { data, error } = await supabaseAdmin.auth.admin.listUsers({
       page: 1,
-      perPage: 100,
+      perPage: 1000,
     });
 
     if (error) {
@@ -53,7 +75,12 @@ exports.handler = async (event) => {
       };
     }
 
-    const formattedUsers = (data?.users || []).map((u) => ({
+    // Strictly isolate to users explicitly granted access to kdadks
+    const kdadksUsers = (data?.users || []).filter(
+      (u) => Array.isArray(u.app_metadata?.apps) && u.app_metadata.apps.includes('kdadks')
+    );
+
+    const formattedUsers = kdadksUsers.map((u) => ({
       id: u.id,
       email: u.email || '',
       full_name:

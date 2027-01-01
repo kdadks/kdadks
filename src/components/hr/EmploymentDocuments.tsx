@@ -458,7 +458,7 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
     if (doc.storage_path) {
       try {
         const { data, error } = await supabase.storage
-          .from('employee-documents')
+          .from('kdadks-employee-documents')
           .download(doc.storage_path);
         if (!error && data) {
           return URL.createObjectURL(data);
@@ -817,7 +817,7 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
       const storagePath = `employment-documents/${selectedEmployee.id}/${fileName}`;
 
       const { error: uploadError } = await supabase.storage
-        .from('employee-documents')
+        .from('kdadks-employee-documents')
         .upload(storagePath, pdfBlob, {
           contentType: 'application/pdf',
           upsert: false
@@ -829,7 +829,7 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
 
       // Get public URL
       const { data: urlData } = supabase.storage
-        .from('employee-documents')
+        .from('kdadks-employee-documents')
         .getPublicUrl(storagePath);
 
       // Save document record with storage path
@@ -1032,7 +1032,7 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
       if (latestDoc.storage_path) {
         try {
           const { data, error } = await supabase.storage
-            .from('employee-documents')
+            .from('kdadks-employee-documents')
             .download(latestDoc.storage_path);
 
           if (error) {
@@ -1221,7 +1221,7 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
       const storagePath = `employment-documents/${selectedEmployee.id}/${fileName}`;
 
       const { error: uploadError } = await supabase.storage
-        .from('employee-documents')
+        .from('kdadks-employee-documents')
         .upload(storagePath, pdfBlob, {
           contentType: 'application/pdf',
           upsert: false
@@ -1233,7 +1233,7 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
 
       // Get public URL
       const { data: urlData } = supabase.storage
-        .from('employee-documents')
+        .from('kdadks-employee-documents')
         .getPublicUrl(storagePath);
 
       // Atomically update document_data, storage_path, and pdf_url
@@ -1253,7 +1253,7 @@ const EmploymentDocuments: React.FC<EmploymentDocumentsProps> = ({ onBackToDashb
       if (editingDocument.storage_path && editingDocument.storage_path !== storagePath) {
         try {
           await supabase.storage
-            .from('employee-documents')
+            .from('kdadks-employee-documents')
             .remove([editingDocument.storage_path]);
         } catch (cleanupErr) {
           console.warn('Old PDF cleanup failed:', cleanupErr);
