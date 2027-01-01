@@ -18,6 +18,9 @@
   # npm version
   NPM_VERSION = "9"
 
+  # Non-secret public identifiers referenced in docs/tests/.env.example
+  SECRETS_SCAN_OMIT_KEYS = "ESIGN_JWT_AUDIENCE,ESIGN_JWT_ISSUER"
+
 # SEO-friendly redirects
 [[redirects]]
   from = "/home"
