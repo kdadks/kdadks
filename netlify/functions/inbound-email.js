@@ -4,6 +4,13 @@
 
 const crypto = require('node:crypto');
 
+const XML_ATTACHMENT_MIME_TYPES = new Set([
+  'application/gzip',
+  'application/x-gzip',
+  'application/xml',
+  'text/xml',
+]);
+
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Inbound-Email-Secret',
@@ -48,6 +55,17 @@ function firstValue(payload, keys) {
   return undefined;
 }
 
+function getAttachmentContentType(attachment) {
+  const contentType = firstValue(attachment, ['contentType', 'ContentType', 'mimeType']);
+  if (typeof contentType !== 'string' || !contentType.trim()) {
+    return 'application/octet-stream';
+  }
+
+  const trimmedContentType = contentType.trim();
+  const mimeType = trimmedContentType.split(';', 1)[0].trim().toLowerCase();
+  return XML_ATTACHMENT_MIME_TYPES.has(mimeType) ? mimeType : trimmedContentType;
+}
+
 function normalizeInboundEmailPayload(payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     throw new Error('Email payload must be a JSON object.');
@@ -87,13 +105,10 @@ function normalizeInboundEmailPayload(payload) {
         throw new Error(`Attachment "${filename}" is missing base64 content.`);
       }
 
-      const contentType = firstValue(attachment, ['contentType', 'ContentType', 'mimeType']);
       return {
         filename,
         content,
-        contentType: typeof contentType === 'string' && contentType.trim()
-          ? contentType
-          : 'application/octet-stream',
+        contentType: getAttachmentContentType(attachment),
       };
     }),
   };

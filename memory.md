@@ -1,6 +1,6 @@
 # Project Memory — KDADKS Website
 
-> Auto-updated by AI agent after every implementation. Last updated: 2027-01-01 15:11 (Migrated KDADKS from dedicated Supabase project `npsptvuevwracyzzmktl` to shared project `lyywvmoxtlovvxknpkpw` under dedicated `kdadks` schema, separate unexposed `esign` schema, `kdadks-*` storage buckets, private + signed URLs, and fail-closed `raw_app_meta_data.apps` isolation.)
+> Auto-updated by AI agent after every implementation. Last updated: 2027-01-02 16:59 IST (Allow inbound gzip and XML MIME types.)
 
 A comprehensive knowledge base for the KDADKS website codebase. This file serves as a single source of truth for project architecture, conventions, patterns, menu structures, and key implementation details.
 
@@ -1005,7 +1005,7 @@ Provides an enterprise-grade centralized document vault and distributed contextu
     1. **High-Confidence Keyword Heuristics:** Scans subject and message body for tags (`[IRL]`, `[IND]`, `KDADKS Ireland`, `KDADKS India`).
     2. **Tax & Jurisdiction Cues:** Evaluates entity hints (CRO, VAT 3, Revenue.ie, EUR, €, Dublin vs. GSTIN, PAN, INR, ₹, Bengaluru, Mumbai).
     3. **Ambiguity Handling & 1-Click Association:** If an email is ambiguous, it is saved with `entity_association_status: 'pending_review'`, flagged in the Document Library with an animated `⚠️ Needs Entity` badge, and filtered via a dedicated "Needs Entity Review" toggle. Admins can associate the document to India or Ireland with 1 click using the `AssignEntityModal` (supported for both single records and bulk multi-selection).
-- **Storage Bucket (`admin-documents`):** Dedicated Supabase Storage bucket (25MB file size limit per document, supporting PDF, PNG, JPG, WEBP, SVG, DOC, DOCX, XLS, XLSX, CSV, TXT) with public read and authenticated CRUD RLS policies. Fallback gracefully to `employee-documents` or object URLs if unconfigured.
+- **Storage Bucket (`kdadks-admin-documents`):** Dedicated Supabase Storage bucket for admin documents. Supabase manages bucket configuration in its system `storage` schema; application records use the `kdadks` schema. Migrations `004_allow_gzip_admin_documents.sql` and `005_allow_email_xml_mime_types.sql` add the GZIP/XML MIME types `application/gzip`, `application/x-gzip`, `application/xml`, and `text/xml` without removing other restrictions.
 - **Three Upload Workflows:**
   1. **Direct UI Upload:** Single and multi-file drag-and-drop file upload dialog (`DocumentUploadModal.tsx`) with category assignment (`general`, `income_invoice`, `expense_invoice`, `customer_invoice`, `vendor_bill`, `contract_agreement`, `bank_proof`, `tax_compliance`, `receipt`, `identity_proof`, `email_attachment`, `other`), title, description, tags, and entity selection (`useCompanyContext`).
   2. **Contextual Entity Attachments:** Embedded in forms across the Admin Portal via reusable `<DocumentAttachmentZone>` (Income, Expenses, etc.).
@@ -1013,7 +1013,7 @@ Provides an enterprise-grade centralized document vault and distributed contextu
      - Netlify serverless webhook function `netlify/functions/inbound-email.js` accepts authenticated JSON payloads from Microsoft 365 / Power Automate, including Graph `contentBytes` attachments.
      - Microsoft 365 mailbox delivery must be connected to the webhook with a Power Automate flow; the endpoint does not receive email directly from SMTP.
      - Requires `INBOUND_EMAIL_WEBHOOK_SECRET` plus a Supabase server-side secret key. Upload and metadata failures return errors instead of success-shaped records.
-     - Extracts base64 attachments, uploads them into Supabase Storage under `email_attachment/`, and records metadata in `documents` with `source: 'email'`, `source_email: from`, `source_email_subject: subject`, `document_number`, and original timestamp.
+     - Extracts base64 attachments, uploads them into `kdadks-admin-documents` under `email_attachment/`, preserves original filenames and MIME types for GZIP/XML attachments, and records metadata in `documents` with `source: 'email'`, `source_email: from`, `source_email_subject: subject`, `document_number`, and original timestamp.
      - UI modal `InboundEmailSetupGuideModal.tsx` provides production setup instructions and a copyable inbound address; no client-side email simulator is included.
 - **Single & Bulk Downloads:**
   - **Single Download:** Direct or stream download of individual documents (`AdminDocumentService.downloadDocument`).

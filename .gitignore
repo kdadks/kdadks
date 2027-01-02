@@ -77,6 +77,8 @@ netlify/functions/debug.js
 
 # SQL Files
 *.sql
+!database/migrations/004_allow_gzip_admin_documents.sql
+!database/migrations/005_allow_email_xml_mime_types.sql
 !services/esign-api/migrations/*.sql
 !services/esign-api/scripts/schedule-worker.sql
 

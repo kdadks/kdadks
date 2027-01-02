@@ -1,5 +1,20 @@
 # Functional Test Guide
 
+## Inbound email attachment ingestion
+
+Run this workflow with an isolated Supabase test project and a test mailbox.
+Apply `database/migrations/005_allow_email_xml_mime_types.sql` to that project
+before sending the test message.
+
+1. Send inbound emails with `.xml.gz` attachments using `application/gzip` and
+   `application/x-gzip`, then `.xml` attachments using `application/xml` and
+   `text/xml`. Confirm each upload succeeds, each original filename and MIME
+   type are retained, and each file is stored in `kdadks-admin-documents`.
+2. Confirm an attachment with another disallowed MIME type is still rejected,
+   verifying the migration did not broaden the bucket allowlist beyond the four
+   specified MIME types.
+3. Remove the test document row and its stored object after verification.
+
 ## DocuSeal eSign API
 
 Run manual checks in an isolated development environment using a dedicated
